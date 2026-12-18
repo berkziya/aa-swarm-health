@@ -749,6 +749,18 @@
       return n.toLocaleString();
     }
     function fmtTs(ts) { return ts ? ts.slice(0, 16).replace("T", " ") + " UTC" : "Never"; }
+    function fmtRel(ts) {
+      if (!ts) return "Never";
+      const ms = Date.parse(ts);
+      if (!Number.isFinite(ms)) return fmtTs(ts);
+      const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+      if (s < 60) return "just now";
+      const m = Math.floor(s / 60);
+      if (m < 60) return `${m}m ago`;
+      const h = Math.floor(m / 60);
+      if (h < 48) return `${h}h ago`;
+      return `${Math.floor(h / 24)}d ago`;
+    }
 
     async function loadOverview() {
       const o = await (await fetch("/api/overview" + (state.excludeEmbargo ? "?exclude_embargo=1" : ""))).json();
@@ -1150,7 +1162,7 @@
           <td class="num ${seedCls}">${liveStr}</td>
           <td class="num hide-sm ${booksCls}">${booksCell}</td>
           <td class="num hide-sm ${recovCls}">${recovCell}</td>
-          <td class="mono hide-sm ${t.last_seen_complete_at ? "" : "red"}" title="Last checked: ${fmtTs(t.live_scraped_at)}">${fmtTs(t.last_seen_complete_at)}</td>
+          <td class="mono hide-sm ${t.last_seen_complete_at ? "" : "red"}" title="Last seeded: ${fmtTs(t.last_seen_complete_at)} · Last checked: ${fmtTs(t.live_scraped_at)}">${fmtRel(t.last_seen_complete_at)}</td>
           <td><button data-hash="${t.btih}" title="${t.btih}">${(t.btih || "").slice(0, 8)}…</button></td>
         `;
         tbody.appendChild(tr);
