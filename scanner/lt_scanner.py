@@ -261,10 +261,11 @@ def sample_active(scan: ActiveScan) -> Tuple[int, int]:
             hasattr(p, "plaintext_encrypted") and (flags & p.plaintext_encrypted)
         ):
             enc_cnt += 1
-        pct = min(100, max(0, int(round(float(p.progress) * 100.0))))
-        if (flags & p.seed) or p.progress >= 0.9999:
+        if (flags & p.seed) or p.progress >= 1.0:
             full_seeders += 1
             pct = 100
+        else:
+            pct = min(99, max(0, int(round(float(p.progress) * 100.0))))
         bf_max = pct if bf_max is None else max(bf_max, pct)
 
     n_conn = len(connected)
@@ -281,8 +282,8 @@ def sample_active(scan: ActiveScan) -> Tuple[int, int]:
             ge3 = sum(1 for c in avail if c >= 3)
             ge1 = sum(1 for c in avail if c >= 1)
             scan.best_peers = n_conn
-            scan.best_ge3_pct = int(round(ge3 * 100.0 / n_p))
-            scan.best_ge1_pct = int(round(ge1 * 100.0 / n_p))
+            scan.best_ge3_pct = 100 if ge3 == n_p else min(99, int(round(ge3 * 100.0 / n_p)))
+            scan.best_ge1_pct = 100 if ge1 == n_p else min(99, int(round(ge1 * 100.0 / n_p)))
             scan.best_min_copies = min(avail)
             scan.best_counts = list(avail)
         elif scan.best_counts is None and full_seeders > 0:

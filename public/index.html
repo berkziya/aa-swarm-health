@@ -1099,7 +1099,7 @@
         const seedCls = t.live_seeders === 0 ? "red" : t.live_seeders <= 2 ? "amber" : "green";
         const np = t.peers_sampled || 0;
         const seeded = (t.live_seeders || 0) >= 1;
-        const isComplete = t.pieces_ge1_pct === 100;
+        const isComplete = t.pieces_ge1_pct === 100 && !(t.books_broken > 0);
         const underSampled = np > 0 && np < 3 && !isComplete;
         const isArchive = (t.num_files || 0) <= 1;
         const booksTotal = (t.books_ge1 || 0) + (t.books_broken || 0);
@@ -1142,7 +1142,7 @@
           }
         }
         const tr = document.createElement("tr");
-        const embBadge = t.embargo ? `<span class="emb-tag" title="Held back under release embargo before takedown">embargo</span>` : "";
+        const embBadge = t.embargo ? ` <span class="emb-tag" title="Held back under release embargo before takedown">embargo</span>` : "";
         tr.innerHTML = `
           <td class="name-cell" title="${t.display_name}">${t.display_name}${embBadge}</td>
           <td class="muted mono hide-sm">${t.group_name}</td>
