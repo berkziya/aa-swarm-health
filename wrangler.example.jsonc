@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aa-swarm-health",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/", "/index.html"]
+  },
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  // Optional: set CANONICAL_HOST (and LEGACY_HOST to 301-redirect an old domain)
+  "vars": {
+    "CANONICAL_HOST": "",
+    "LEGACY_HOST": ""
+  },
+  // Optional: bind your own Cloudflare custom domain(s)
+  // "routes": [
+  //   { "pattern": "swarm.example.com", "custom_domain": true }
+  // ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "aa-torrent-health",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+    }
+  ]
+}

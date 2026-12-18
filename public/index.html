@@ -1,0 +1,1198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="canonical" href="https://aa.berk.tr/" />
+  <title>Anna's Archive — Live Swarm Health Telemetry</title>
+  <meta name="description" content="Read-only BitTorrent swarm availability telemetry for 25,386 Anna's Archive infohashes (207.8M files · 1.36 PB). No files, torrents, or magnet links hosted." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07090d;
+      --surface: #0d1117;
+      --surface-2: #121821;
+      --border: #1e2633;
+      --border-hi: #2d394b;
+      --text: #e6edf3;
+      --muted: #8b98a9;
+      --cyan: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+    @media (max-width: 720px) { html { scroll-padding-top: 112px; } }
+    body {
+      margin: 0;
+      background: var(--bg);
+      background-image:
+        linear-gradient(rgba(56, 189, 248, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.025) 1px, transparent 1px);
+      background-size: 32px 32px;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(13, 17, 23, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .led {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+      flex-shrink: 0;
+    }
+    h1 {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .brand-sub { font-size: 12px; color: var(--muted); }
+    .nav-right { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .nav-links { display: flex; gap: 14px; font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .nav-links a { color: var(--muted); text-decoration: none; }
+    .nav-links a:hover { color: var(--cyan); }
+
+    main {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 18px 20px 64px;
+      display: grid;
+      gap: 16px;
+      min-width: 0;
+    }
+    main > * { min-width: 0; }
+    .two-col > * { min-width: 0; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 16px 18px;
+    }
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .panel-title {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .panel-title-row { display: inline-flex; align-items: center; gap: 7px; }
+    .info-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; min-height: 18px; padding: 0;
+      border-radius: 50%;
+      font-family: var(--mono); font-size: 11px; font-weight: 700;
+      color: var(--muted); background: var(--surface-2); border: 1px solid var(--border-hi);
+      cursor: pointer; flex-shrink: 0;
+    }
+    .info-btn:hover, .info-btn:focus-visible { color: var(--cyan); border-color: var(--cyan); }
+    .info-pop[popover] {
+      max-width: 420px; width: calc(100vw - 32px);
+      padding: 14px 16px;
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--border-hi); border-radius: 4px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+      font-size: 13px; line-height: 1.5;
+    }
+    .info-pop[popover]::backdrop { background: rgba(7, 9, 13, 0.55); }
+    .info-pop h3 {
+      margin: 0 0 6px; font-family: var(--mono); font-size: 11px;
+      text-transform: uppercase; letter-spacing: 0.06em; color: var(--cyan);
+    }
+    .info-pop p { margin: 0 0 8px; color: var(--muted); }
+    .info-pop p:last-child { margin-bottom: 0; }
+    .info-pop strong { color: var(--text); }
+    @supports not selector(:popover-open) {
+      [popover]:not(.\:popover-open) { display: none; }
+    }
+    [popover]:is(:popover-open, .\:popover-open) { display: block; }
+    details.faq-item {
+      border: 1px solid var(--border); border-radius: 3px;
+      background: var(--surface); padding: 8px 12px;
+    }
+    details.faq-item summary {
+      cursor: pointer; font-family: var(--mono); font-size: 12px;
+      color: var(--text); font-weight: 600;
+    }
+    details.faq-item p { margin: 8px 0 2px; font-size: 12px; color: var(--muted); }
+
+    .health-bar {
+      display: flex;
+      height: 16px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin: 8px 0 12px;
+    }
+    .seg-h { background: var(--green); transition: width 0.5s ease; }
+    .seg-f { background: var(--amber); transition: width 0.5s ease; }
+    .seg-d { background: var(--red); transition: width 0.5s ease; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px 22px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend strong { color: var(--text); font-weight: 600; }
+    .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; vertical-align: middle; }
+    .emb-tag {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 0 4px;
+      font-family: var(--mono);
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      vertical-align: middle;
+    }
+
+    .hero-verdict {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin: 2px 0 4px;
+      color: var(--text);
+    }
+    .hero-sub {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .range-tabs {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .range-tabs button, .range-tabs a {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      min-height: 24px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .range-tabs button.active {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .trend-wrap {
+      position: relative;
+      width: 100%;
+    }
+    .trend-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 220px;
+      user-select: none;
+    }
+    .trend-tip {
+      position: absolute;
+      top: 6px;
+      left: 10px;
+      pointer-events: none;
+      background: rgba(11, 15, 22, 0.94);
+      border: 1px solid var(--border-hi);
+      border-radius: 3px;
+      padding: 6px 9px;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--text);
+      display: none;
+      z-index: 5;
+      white-space: nowrap;
+    }
+    .trend-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 6px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .kpis-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+    details.monoliths-box {
+      margin-top: 12px;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 3px;
+      background: var(--surface-2);
+      padding: 9px 12px;
+    }
+    details.monoliths-box summary {
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--amber);
+    }
+    details.monoliths-box[open] summary { margin-bottom: 10px; }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--border-hi);
+      border-radius: 4px;
+      padding: 14px 16px;
+    }
+    .kpi.k-green { border-left-color: var(--green); }
+    .kpi.k-amber { border-left-color: var(--amber); }
+    .kpi.k-red { border-left-color: var(--red); }
+    .kpi.k-cyan { border-left-color: var(--cyan); }
+    .kpi-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .kpi-val {
+      font-family: var(--mono);
+      font-size: 21px;
+      font-weight: 700;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+    /* Help Seed CTA Panel */
+    .rescue-panel {
+      border-color: rgba(56, 189, 248, 0.35);
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.06) 0%, var(--surface) 100%);
+    }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin: 10px 0 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .step {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 10px 12px;
+    }
+    .step strong { color: var(--text); display: block; margin-bottom: 2px; font-size: 12px; font-family: var(--mono); }
+    .profile-card {
+      text-align: left;
+      display: block;
+      width: 100%;
+      padding: 11px 13px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--muted);
+      font-family: var(--sans);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .profile-card:hover { border-color: var(--cyan); background: #151e2b; }
+    .profile-card.active { border-color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35); }
+    .profile-card strong { color: var(--text); display: block; font-family: var(--mono); font-size: 12px; margin-bottom: 3px; }
+    .pack-preview {
+      margin-top: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-hi);
+      border-radius: 3px;
+      padding: 12px;
+      display: none;
+    }
+    .pack-preview.open { display: block; }
+    .pack-summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .pack-list { max-height: 220px; overflow-y: auto; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .presets button { padding: 5px 9px; font-size: 11px; }
+
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .two-col > .panel { display: flex; flex-direction: column; }
+    #buckets-wrap { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding: 4px 0; }
+    .bucket-row {
+      display: grid;
+      grid-template-columns: 44px 1fr 138px;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .bucket-track { height: 10px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; display: flex; }
+    .bucket-fill { height: 100%; transition: width 0.4s ease; }
+
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    select, input, button {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 8px 11px;
+      font-family: var(--mono);
+      font-size: 12px;
+      min-height: 36px;
+    }
+    input:focus, select:focus, button:focus-visible { outline: none; border-color: var(--cyan); }
+    button { cursor: pointer; font-weight: 500; transition: border-color 0.15s, background 0.15s; }
+    button:hover:not(:disabled) { border-color: var(--border-hi); background: #192230; }
+    button.primary { background: #0ea5e9; border-color: #38bdf8; color: #04111a; font-weight: 700; }
+    button.primary:hover { background: #38bdf8; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 3px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: var(--surface-2);
+    }
+    tbody tr:hover td { background: rgba(56, 189, 248, 0.05); }
+    .num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--mono); }
+    .name-cell { max-width: 300px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12px; }
+    .green { color: var(--green); }
+    .amber { color: var(--amber); }
+    .red { color: var(--red); }
+    .cyan { color: var(--cyan); }
+    .muted { color: var(--muted); }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 2px;
+      font-family: var(--mono); font-size: 11px; font-weight: 600;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .pill.ok { color: var(--green); border-color: rgba(16, 185, 129, 0.4); }
+    .pill.err { color: var(--red); border-color: rgba(239, 68, 68, 0.4); }
+    .pill.chip { color: var(--cyan); border-color: rgba(56, 189, 248, 0.4); cursor: pointer; }
+
+    .pager {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      margin-top: 12px; font-family: var(--mono); font-size: 12px; color: var(--muted);
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+      font-size: 12px;
+      color: var(--muted);
+      display: grid;
+      gap: 8px;
+    }
+    footer strong { color: var(--text); }
+
+    @media (max-width: 720px) {
+      body { overflow-x: hidden; }
+      header { padding: 10px 14px; }
+      h1 { font-size: 13px; }
+      .brand-sub { font-size: 11px; }
+      main { padding: 12px 10px 48px; gap: 12px; }
+      .panel { padding: 12px; }
+      .kpis, .kpis-4 { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      .hero-verdict { font-size: 17px; }
+      .kpi { padding: 10px 11px; }
+      .kpi-val { font-size: 16px; }
+      .two-col { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .hide-sm { display: none; }
+      .controls { width: 100%; }
+      .controls > input, .controls > select, .controls > button { width: 100%; flex: 1 1 100%; }
+      .presets { width: 100%; display: grid; grid-template-columns: repeat(5, 1fr); }
+      .bucket-row { grid-template-columns: 38px 1fr 115px; font-size: 11px; }
+      th, td { padding: 7px 8px; font-size: 11px; }
+      .name-cell { max-width: 145px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="led"></span>
+      <div>
+        <h1>Anna's Archive // Swarm Health</h1>
+        <div class="brand-sub" id="brand-sub">207.8M files · 1,392 TB</div>
+      </div>
+    </div>
+    <div class="nav-right">
+      <nav class="nav-links">
+        <a href="#health">Status</a>
+        <a href="#monoliths-panel">Monoliths</a>
+        <a href="#groups">Collections</a>
+        <a href="#explorer">Explorer</a>
+        <a href="#faq">FAQ</a>
+        <a href="/api" target="_blank" rel="noopener">API</a>
+        <a href="https://github.com/berkziya/aa-swarm-health" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div id="live-badge"><span class="pill">LOADING...</span></div>
+    </div>
+  </header>
+
+  <main>
+    <section id="health" class="panel">
+      <div class="panel-head" style="margin-bottom:4px;">
+        <span class="panel-title-row">
+          <span class="panel-title">1 · Archive Status</span>
+          <button type="button" class="info-btn" popovertarget="info-health" aria-label="About Archive Status">?</button>
+        </span>
+        <div class="controls">
+          <label class="pill" style="cursor:pointer;font-weight:500;">
+            <input type="checkbox" id="toggle-embargo" style="min-height:auto;margin:0 4px 0 0;accent-color:var(--cyan);" />
+            Hide embargoed
+          </label>
+        </div>
+      </div>
+      <div id="info-health" class="info-pop" popover="auto">
+        <h3>Archive Status (By Size)</h3>
+        <p>Live data volume (GB/TB) across all <strong>25,386 active torrents</strong> (including 7,705 embargoed torrents still under Anna's Archive's temporary release hold).</p>
+        <p id="info-health-monoliths">Packed single-file archives (e.g. <code>.tar.zst</code>) count as 1 file each in BitTorrent metadata, even though they hold many books inside.</p>
+      </div>
+      <div class="hero-verdict" id="hero-verdict">Checking swarm status…</div>
+      <div class="hero-sub" id="hero-sub">—</div>
+      <div class="health-bar">
+        <div id="seg-h" class="seg-h" style="width:0%"></div>
+        <div id="seg-f" class="seg-f" style="width:0%"></div>
+        <div id="seg-d" class="seg-d" style="width:0%"></div>
+      </div>
+      <div class="legend" id="health-legend"></div>
+      <div class="kpis-4">
+        <div class="kpi k-green">
+          <div class="kpi-label">Healthy (≥3S)</div>
+          <div class="kpi-val green" id="kpi-healthy">—</div>
+          <div class="kpi-sub" id="kpi-healthy-sub">—</div>
+        </div>
+        <div class="kpi k-amber">
+          <div class="kpi-label">Fragile (1–2S)</div>
+          <div class="kpi-val amber" id="kpi-fragile">—</div>
+          <div class="kpi-sub" id="kpi-fragile-sub">—</div>
+        </div>
+        <div class="kpi k-red">
+          <div class="kpi-label">Unseeded (0S)</div>
+          <div class="kpi-val red" id="kpi-dead">—</div>
+          <div class="kpi-sub" id="kpi-dead-sub">—</div>
+        </div>
+        <div class="kpi k-cyan">
+          <div class="kpi-label">Live Seeders</div>
+          <div class="kpi-val cyan" id="kpi-seeders">—</div>
+          <div class="kpi-sub" id="kpi-leechers-sub">—</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="micro" class="panel" style="border-color:rgba(16,185,129,0.35);">
+      <div class="panel-head" style="margin-bottom:4px;">
+        <span class="panel-title-row">
+          <span class="panel-title green">2 · Inside the "Dead" Swarms (0 Seeders)</span>
+          <button type="button" class="info-btn" popovertarget="info-micro" aria-label="About Dead-Swarm Autopsy">?</button>
+        </span>
+        <span class="mono muted" id="micro-updated">—</span>
+      </div>
+      <div id="info-micro" class="info-pop" popover="auto">
+        <h3>Dead-Swarm Autopsy</h3>
+        <p>Deep-scans <strong>0-seeder</strong> swarms via warm DHT, PEX, BEP 9 file boundaries, and live piece availability (inspired by <a href="https://freedomindex.dogpat.ch/" target="_blank" rel="noopener" class="cyan">Freedom Index</a>) to see what still survives across partial leechers.</p>
+        <p>Books are only counted as missing when at least <strong>3 peers</strong> are sampled.</p>
+      </div>
+      <div class="kpis-4" style="margin-top:8px;">
+        <div class="kpi k-green">
+          <div class="kpi-label">Files Alive (0S)</div>
+          <div class="kpi-val green" id="micro-books-ok">—</div>
+          <div class="kpi-sub" id="micro-books-sub">—</div>
+        </div>
+        <div class="kpi k-red">
+          <div class="kpi-label">Files Missing (0S)</div>
+          <div class="kpi-val red" id="micro-books-broken">—</div>
+          <div class="kpi-sub" id="micro-books-broken-sub">—</div>
+        </div>
+        <div class="kpi k-green">
+          <div class="kpi-label">Hidden Complete</div>
+          <div class="kpi-val green" id="micro-dead-complete">—</div>
+          <div class="kpi-sub">0S → 100% via leechers</div>
+        </div>
+        <div class="kpi k-amber">
+          <div class="kpi-label">Avg Survival (0S)</div>
+          <div class="kpi-val amber" id="micro-ge1">—</div>
+          <div class="kpi-sub" id="micro-dead-scanned-sub">—</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="monoliths-section">
+      <details class="monoliths-box" id="monoliths-panel" style="margin-top:0;">
+        <summary id="monoliths-summary">Single-File Monoliths (≥250 GB, ≤5 Seeders)</summary>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Archive</th>
+                <th class="hide-sm">Collection</th>
+                <th class="num">Size</th>
+                <th class="num">Now (S/L)</th>
+                <th>Infohash (BTIH)</th>
+              </tr>
+            </thead>
+            <tbody id="monoliths-body"></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <section class="two-col">
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">Size by Seeder Count</span>
+          <span class="mono muted" style="font-size:11px;" id="buckets-note"></span>
+        </div>
+        <div id="buckets-wrap"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title-row">
+            <span class="panel-title">Archive Trend (TB)</span>
+            <span class="mono muted" style="font-size:10px;" id="trend-sub"></span>
+          </span>
+          <div class="range-tabs">
+            <button type="button" data-range="24h">Last 24h</button>
+            <button type="button" data-range="7d">Last 7d</button>
+            <button type="button" data-range="all" class="active">All time</button>
+            <a id="trend-json-link" href="/api/history?range=all" target="_blank" rel="noopener">JSON</a>
+            <a id="trend-gz-link" href="/api/history?range=all&format=json.gz" class="cyan">↓ .gz</a>
+          </div>
+        </div>
+        <div class="trend-wrap" id="trend-wrap">
+          <svg id="trend-svg" class="trend-svg" viewBox="0 0 560 195" preserveAspectRatio="xMidYMid meet" aria-label="Stacked archive health trend chart"></svg>
+          <div id="trend-tip" class="trend-tip"></div>
+        </div>
+        <div class="trend-foot">
+          <span id="trend-axis-labels">—</span>
+          <span>15-min snapshots · hover for breakdown</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="groups" class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Collections</span>
+        <button id="btn-clear-group">Show All</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Collection</th>
+              <th class="num">Files</th>
+              <th class="num">Size</th>
+              <th class="num">Avg S</th>
+              <th class="num hide-sm">0S Size</th>
+              <th class="num">0S Files</th>
+            </tr>
+          </thead>
+          <tbody id="groups-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="explorer" class="panel">
+      <div class="panel-head">
+        <div class="controls">
+          <span class="panel-title">Torrent Explorer</span>
+          <span id="active-group-chip"></span>
+        </div>
+        <div class="controls">
+          <input id="search-q" type="search" placeholder="Search name, hash, collection..." style="width:220px;" />
+          <select id="filter-status">
+            <option value="all">All Torrents</option>
+            <option value="dead_surviving">Dead w/ Data (0S)</option>
+            <option value="missing_pieces">Incomplete (0S, ≥3p)</option>
+            <option value="micro_scanned">Micro-Scanned</option>
+            <option value="low_live">Fragile (1–2S)</option>
+            <option value="zero_live">Unseeded (0S)</option>
+            <option value="completed_up">Completed</option>
+          </select>
+          <select id="sort-by">
+            <option value="size_desc">Largest First</option>
+            <option value="live_seed_asc">Fewest Seeders</option>
+            <option value="last_complete_asc">Oldest Last Seeded</option>
+            <option value="live_seed_desc">Most Seeders</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Torrent</th>
+              <th class="hide-sm">Collection</th>
+              <th class="num">Size</th>
+              <th class="num">Now (S/L)</th>
+              <th class="num hide-sm">Books / Files</th>
+              <th class="num hide-sm">Surviving</th>
+              <th class="hide-sm" title="Last time ≥1 full seeder was seen (hover a row for last check time)">Last Seeded</th>
+              <th>Infohash</th>
+            </tr>
+          </thead>
+          <tbody id="torrents-body"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span id="page-info">Page 1</span>
+        <div class="controls">
+          <button id="prev-page">← Prev</button>
+          <button id="next-page">Next →</button>
+        </div>
+      </div>
+    </section>
+
+    <footer id="faq" aria-label="FAQ">
+      <details class="faq-item" name="faq">
+        <summary>What are embargoed torrents?</summary>
+        <p>7,705 newer torrents (406 TB, 157M files) were held back under Anna's Archive's temporary release hold before the takedown. They are normal, valid torrents — over half already have active seeders (mostly 1–2), while ~3,055 are at 0 seeders. Included by default to reflect the full archive at risk; use <em>Hide embargoed</em> to view released-only torrents.</p>
+      </details>
+      <details class="faq-item" name="faq">
+        <summary>Single-file archive vs. multi-file torrent?</summary>
+        <p>Single-file <code>.tar</code> / <code>.tar.zst</code> monoliths are stored as one contiguous archive, so a single missing piece breaks the whole file. Multi-file torrents contain separate files whose individual piece-level availability can be measured independently.</p>
+      </details>
+      <details class="faq-item" name="faq">
+        <summary>How is this data collected?</summary>
+        <p>60-hash batched HTTP scrapes every minute from OpenTrackr (full 25,386-torrent sweep every ~7h), plus a 24/7 zero-disk, read-only libtorrent observer (uTP, MSE, IPv6, DHT, PEX, BEP 9 layouts) that never downloads or uploads file payloads. Files are only marked missing on 0-seeder swarms when ≥3 peers are sampled.</p>
+      </details>
+      <p class="muted" style="font-size:11px;line-height:1.5;margin:10px 2px 0;">
+        <strong>Notice:</strong> This site is an independent, read-only network telemetry dashboard for informational and research purposes. It does not host, store, cache, or distribute any books, media, <code>.torrent</code> files, or magnet links — only aggregated BitTorrent swarm availability statistics gathered from public tracker scrapes and passive, zero-payload bitfield observations. Visitors are solely responsible for complying with applicable laws in their jurisdiction.
+      </p>
+    </footer>
+  </main>
+
+  <script>
+    if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
+      const s = document.createElement("script");
+      s.src = "https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js";
+      document.head.appendChild(s);
+    }
+    const state = { group: "", page: 1, limit: 50, excludeEmbargo: false };
+    function embQs() { return state.excludeEmbargo ? "exclude_embargo=1" : ""; }
+    function fmtBytes(b) {
+      if (!b) return "0 B";
+      const u = ["B", "KB", "MB", "GB", "TB", "PB"];
+      let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+      return b.toFixed(2) + " " + u[i];
+    }
+    function fmtTB(b) { return ((b || 0) / (1024 ** 4)).toFixed(1) + " TB"; }
+    function fmtNum(n) { return (n ?? 0).toLocaleString(); }
+    function fmtCompact(n) {
+      n = n || 0;
+      if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M";
+      if (n >= 1e4) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+      return n.toLocaleString();
+    }
+    function fmtTs(ts) { return ts ? ts.slice(0, 16).replace("T", " ") + " UTC" : "Never"; }
+
+    async function loadOverview() {
+      const o = await (await fetch("/api/overview" + (state.excludeEmbargo ? "?exclude_embargo=1" : ""))).json();
+      const totB = (o.healthy_bytes || 0) + (o.fragile_bytes || 0) + (o.dead_bytes || 0) || 1;
+      const pH = (o.healthy_bytes || 0) / totB * 100;
+      const pF = (o.fragile_bytes || 0) / totB * 100;
+      const pD = (o.dead_bytes || 0) / totB * 100;
+      document.getElementById("seg-h").style.width = pH.toFixed(2) + "%";
+      document.getElementById("seg-f").style.width = pF.toFixed(2) + "%";
+      document.getElementById("seg-d").style.width = Math.max(pD, (o.dead_bytes || 0) > 0 ? 0.35 : 0).toFixed(2) + "%";
+      const seededPct = (pH + pF).toFixed(1);
+      document.getElementById("brand-sub").textContent =
+        `${fmtTB(o.total_bytes)} · ${fmtCompact(o.total_files)} ${state.excludeEmbargo ? "released" : "total"} files`;
+      document.getElementById("hero-verdict").innerHTML =
+        `<span class="green">${seededPct}%</span> of the archive is seeded`;
+      document.getElementById("hero-sub").textContent =
+        `${fmtTB(o.total_bytes)} · ${fmtCompact(o.total_files)} files · live tracker data`;
+      if (o.monolith_count) {
+        document.getElementById("info-health-monoliths").innerHTML =
+          `${fmtNum(o.monolith_count)} packed single-file archives (${fmtTB(o.monolith_bytes)}, e.g. <code>.tar.zst</code>) count as 1 file each in BitTorrent metadata, even though they hold many books inside.`;
+      }
+      document.getElementById("health-legend").innerHTML = `
+        <span><i class="dot" style="background:var(--green)"></i>Healthy ≥3S: <strong>${fmtBytes(o.healthy_bytes)}</strong> (${pH.toFixed(1)}%)</span>
+        <span><i class="dot" style="background:var(--amber)"></i>Fragile 1–2S: <strong>${fmtBytes(o.fragile_bytes)}</strong> (${pF.toFixed(1)}%)</span>
+        <span><i class="dot" style="background:var(--red)"></i>Unseeded 0S: <strong>${fmtBytes(o.dead_bytes)}</strong> (${pD.toFixed(1)}%)</span>
+      `;
+
+      document.getElementById("kpi-healthy").textContent = fmtBytes(o.healthy_bytes);
+      document.getElementById("kpi-healthy-sub").textContent = `${fmtCompact(o.healthy_files)} files`;
+      document.getElementById("kpi-fragile").textContent = fmtBytes(o.fragile_bytes);
+      document.getElementById("kpi-fragile-sub").textContent = `${fmtCompact(o.fragile_files)} files`;
+      document.getElementById("kpi-dead").textContent = fmtBytes(o.dead_bytes);
+      document.getElementById("kpi-dead-sub").textContent = `${fmtCompact(o.dead_files)} files · ${fmtNum(o.dead_count)} torrents`;
+      document.getElementById("kpi-seeders").textContent = fmtNum(o.total_seeders);
+      document.getElementById("kpi-leechers-sub").textContent = `${fmtNum(o.total_leechers)} leechers`;
+
+      const mc = o.micro || {};
+      const deadTotal = o.dead_count || 0;
+      const deadScanned = mc.dead_scanned || 0;
+      const bOk = mc.dead_books_ok || 0;
+      const bBrk = mc.dead_books_broken || 0;
+      const bInsp = mc.dead_books_inspected || 0;
+      const bConfTorrents = mc.dead_books_mapped_conf || 0;
+      document.getElementById("micro-books-ok").textContent = (mc.dead_books_mapped || 0) > 0 ? fmtNum(bOk) : "—";
+      document.getElementById("micro-books-sub").textContent = bInsp > 0
+        ? `of ${fmtCompact(bInsp)} inspected (${fmtNum(mc.dead_books_mapped)} swarms)`
+        : "Mapping...";
+      document.getElementById("micro-books-broken").textContent = bConfTorrents > 0 ? fmtNum(bBrk) : "—";
+      document.getElementById("micro-books-broken-sub").textContent = bConfTorrents > 0
+        ? `across ${fmtNum(bConfTorrents)} swarms (≥3p)`
+        : "Needs ≥3 peers";
+      document.getElementById("micro-dead-complete").textContent = fmtNum(mc.dead_complete_count || 0);
+      document.getElementById("micro-ge1").textContent = deadScanned > 0 && mc.dead_weighted_ge1_pct != null
+        ? `${mc.dead_weighted_ge1_pct}%`
+        : "—";
+      document.getElementById("micro-dead-scanned-sub").textContent =
+        `${fmtNum(deadScanned)} / ${fmtNum(deadTotal)} 0S swarms checked`;
+      document.getElementById("micro-updated").textContent = mc.last_micro_at ? `LAST SCAN: ${fmtTs(mc.last_micro_at)}` : "SCANNING LIVE";
+
+      const m = o.meta || {};
+      const ok = m.last_cron_status === "ok";
+      document.getElementById("live-badge").innerHTML = m.last_cron_at
+        ? `<span class="pill ${ok ? "ok" : "err"}">LIVE · ${fmtTs(m.last_cron_at)}</span>`
+        : `<span class="pill ok">LIVE</span>`;
+
+      const order = ["0", "1", "2", "3-5", "6-10", "11+"];
+      const bMap = Object.fromEntries((o.buckets || []).map(b => [b.bucket, b]));
+      const totBucketBytes = (o.buckets || []).reduce((s, b) => s + (b.bytes || 0), 0) || 1;
+      const maxB = Math.max(1, ...(o.buckets || []).map(b => b.bytes || 0));
+      const deadSurvBytes = (mc.dead_scanned_bytes || 0) * ((mc.dead_weighted_ge1_pct || 0) / 100);
+      document.getElementById("buckets-note").textContent = deadSurvBytes > 0
+        ? `cyan on 0S: ${fmtBytes(deadSurvBytes)} partial survival`
+        : "";
+      document.getElementById("buckets-wrap").innerHTML = order.map(k => {
+        const b = bMap[k] || { bytes: 0 };
+        const bytes = b.bytes || 0;
+        const w = (bytes / maxB * 100).toFixed(1);
+        const pct = (bytes / totBucketBytes * 100).toFixed(1);
+        const col = k === "0" ? "var(--red)" : (k === "1" || k === "2") ? "var(--amber)" : "var(--green)";
+        let fills = `<div class="bucket-fill" style="width:${w}%;background:${col}"></div>`;
+        let title = `${fmtBytes(bytes)} (${pct}%)`;
+        if (k === "0" && deadSurvBytes > 0 && bytes > 0) {
+          const wSurv = Math.min(parseFloat(w), deadSurvBytes / maxB * 100).toFixed(2);
+          const wRest = Math.max(0, parseFloat(w) - parseFloat(wSurv)).toFixed(2);
+          fills = `<div class="bucket-fill" style="width:${wSurv}%;background:var(--cyan)"></div>` +
+                  `<div class="bucket-fill" style="width:${wRest}%;background:var(--red)"></div>`;
+          title = `${fmtBytes(bytes)} (${pct}%) · ${fmtBytes(deadSurvBytes)} confirmed surviving from ${fmtBytes(mc.dead_scanned_bytes)} scanned`;
+        }
+        return `<div class="bucket-row" title="${title}">
+          <span class="muted">${k} S</span>
+          <div class="bucket-track">${fills}</div>
+          <span class="num">${fmtTB(bytes)} (${pct}%)</span>
+        </div>`;
+      }).join("");
+
+      const mBody = document.getElementById("monoliths-body");
+      const monos = o.monoliths || [];
+      if (monos.length === 0) {
+        document.getElementById("monoliths-section").style.display = "none";
+      } else {
+        document.getElementById("monoliths-section").style.display = "";
+        const monoBytes = monos.reduce((s, x) => s + (x.data_size || 0), 0);
+        document.getElementById("monoliths-summary").textContent =
+          `${monos.length} Single-File Monoliths (${fmtTB(monoBytes)} · ≥250 GB, ≤5 Seeders)`;
+        mBody.innerHTML = monos.map(m => `
+          <tr>
+            <td class="name-cell" title="${m.display_name}">${m.display_name}</td>
+            <td class="muted mono hide-sm">${m.group_name}</td>
+            <td class="num amber">${fmtBytes(m.data_size)}</td>
+            <td class="num ${m.live_seeders <= 2 ? "red" : "amber"}">${m.live_seeders} / ${m.live_leechers}</td>
+            <td><button data-hash="${m.btih}" title="${m.btih}">${(m.btih || "").slice(0, 8)}…</button></td>
+          </tr>
+        `).join("");
+        mBody.querySelectorAll("button[data-hash]").forEach(btn => {
+          btn.onclick = () => {
+            const orig = btn.textContent;
+            navigator.clipboard.writeText(btn.dataset.hash);
+            btn.textContent = "Copied";
+            setTimeout(() => btn.textContent = orig, 1200);
+          };
+        });
+      }
+
+      const embQs = state.excludeEmbargo ? "&exclude_embargo=1" : "";
+      document.getElementById("trend-json-link").href = `/api/history?range=all${embQs}`;
+      document.getElementById("trend-gz-link").href = `/api/history?range=all&format=json.gz${embQs}`;
+      await loadHistory();
+    }
+
+    window._trendRange = "all";
+    window._trendAll = [];
+
+    async function loadHistory() {
+      const embQs = state.excludeEmbargo ? "&exclude_embargo=1" : "";
+      const data = await (await fetch(`/api/history?range=all${embQs}`)).json();
+      const daily = (data.daily || []).map(d => ({ ...d, _ms: Date.parse((d.day || "") + "T00:00:00Z"), _label: d.day, _short: (d.day || "").slice(5) }));
+      const snaps = (data.snapshots_15m || []).map(d => ({ ...d, _ms: Date.parse(d.ts || ""), _label: (d.ts || "").slice(5, 16).replace("T", " ") + " UTC", _short: (d.ts || "").slice(11, 16) }));
+      if (snaps.length > 0) {
+        const firstSnapDay = (snaps[0].ts || "").slice(0, 10);
+        window._trendAll = [...daily.filter(d => d.day < firstSnapDay), ...snaps];
+      } else {
+        window._trendAll = daily;
+      }
+      window._trendAll = window._trendAll.filter(p => Number.isFinite(p._ms)).sort((a, b) => a._ms - b._ms);
+      renderStackedChart(buildTrendSeries(window._trendRange), window._trendRange);
+    }
+
+    function buildTrendSeries(range) {
+      const all = window._trendAll || [];
+      if (all.length === 0 || range === "all") return all;
+      const maxMs = all[all.length - 1]._ms;
+      const windowMs = range === "7d" ? 7 * 86400000 : 24 * 3600000;
+      const cutoff = maxMs - windowMs;
+      return all.filter(p => p._ms >= cutoff);
+    }
+
+    function renderStackedChart(rawPts, range) {
+      const svg = document.getElementById("trend-svg");
+      const tip = document.getElementById("trend-tip");
+      const sub = document.getElementById("trend-sub");
+      const axis = document.getElementById("trend-axis-labels");
+      tip.style.display = "none";
+
+      const pts = (rawPts || []).map(d => {
+        const h = d.healthy_bytes || 0, f = d.fragile_bytes || 0, u = d.dead_bytes || 0;
+        const tot = Math.max(1, h + f + u);
+        const ms = d.ts ? Date.parse(d.ts) : Date.parse((d.day || "") + "T00:00:00Z");
+        return {
+          h, f, u, tot, ms,
+          seeders: d.total_seeders || 0,
+          leechers: d.total_leechers || 0,
+          label: d._label || (d.ts ? d.ts.slice(5, 16).replace("T", " ") + " UTC" : d.day),
+          short: d._short || (d.ts ? d.ts.slice(11, 16) : (d.day || "").slice(5)),
+        };
+      }).filter(p => Number.isFinite(p.ms)).sort((a, b) => a.ms - b.ms);
+
+      sub.textContent = `${pts.length} pt${pts.length === 1 ? "" : "s"}${state.excludeEmbargo ? " · public" : ""}`;
+      if (pts.length === 0) {
+        svg.innerHTML = `<text x="280" y="102" text-anchor="middle" fill="#7c8798" font-family="monospace" font-size="12">No snapshots in this window yet — collecting every 15 min</text>`;
+        axis.textContent = "—";
+        return;
+      }
+
+      const W = 560, H = 195, padL = 48, padR = 10, padT = 10, padB = 22;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const maxTot = Math.max(...pts.map(p => p.tot));
+      const minT = pts[0].ms, maxT = pts[pts.length - 1].ms;
+      const spanT = Math.max(1, maxT - minT);
+      const xOfMs = (ms) => (pts.length === 1 || maxT === minT) ? padL + plotW / 2 : padL + ((ms - minT) / spanT) * plotW;
+      const xOf = (i) => xOfMs(pts[i].ms);
+      const yOf = (bytes) => padT + plotH - (bytes / maxTot) * plotH;
+
+      const drawPts = pts.length === 1 ? [pts[0], pts[0]] : pts;
+      const drawX = (i) => pts.length === 1 ? (i === 0 ? padL : padL + plotW) : xOf(i);
+
+      const base = drawPts.map((_, i) => [drawX(i), padT + plotH]);
+      const hLine = drawPts.map((p, i) => [drawX(i), yOf(p.h)]);
+      const fLine = drawPts.map((p, i) => [drawX(i), yOf(p.h + p.f)]);
+      const uLine = drawPts.map((p, i) => [drawX(i), yOf(p.tot)]);
+
+      const area = (top, bot) =>
+        `M${top.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" L")} L${[...bot].reverse().map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" L")} Z`;
+      const stroke = (line, color) =>
+        `<path d="M${line.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" L")}" fill="none" stroke="${color}" stroke-width="1.6"/>`;
+
+      // Gridlines & Y-axis TB labels
+      const maxTB = maxTot / (1024 ** 4);
+      const grids = [0, 0.25, 0.5, 0.75, 1].map(frac => {
+        const y = (padT + plotH - frac * plotH).toFixed(1);
+        const lbl = frac === 0 ? "0" : `${Math.round(maxTB * frac)} TB`;
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(148,163,184,0.12)" stroke-dasharray="2,3"/>` +
+               `<text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" fill="#7c8798" font-family="monospace" font-size="9">${lbl}</text>`;
+      }).join("");
+
+      // Time-scaled X-axis ticks (5 evenly spaced timestamps across [minT, maxT])
+      const fmtTick = (ms) => {
+        const iso = new Date(ms).toISOString();
+        if (spanT <= 18 * 3600 * 1000) return iso.slice(11, 16);
+        if (spanT <= 48 * 3600 * 1000) return iso.slice(5, 10) + " " + iso.slice(11, 16);
+        return iso.slice(5, 10);
+      };
+      const xLabels = [];
+      const tickCount = maxT === minT ? 1 : 5;
+      for (let t = 0; t < tickCount; t++) {
+        const frac = tickCount === 1 ? 0.5 : t / (tickCount - 1);
+        const ms = minT + frac * spanT;
+        const x = (padL + frac * plotW).toFixed(1);
+        const anchor = t === 0 ? "start" : t === tickCount - 1 ? "end" : "middle";
+        if (t > 0 && t < tickCount - 1) {
+          xLabels.push(`<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="rgba(148,163,184,0.08)" stroke-dasharray="2,3"/>`);
+        }
+        xLabels.push(`<text x="${x}" y="${H - 5}" text-anchor="${anchor}" fill="#7c8798" font-family="monospace" font-size="9">${fmtTick(ms)}</text>`);
+      }
+
+      svg.innerHTML =
+        grids +
+        `<path d="${area(uLine, fLine)}" fill="rgba(239,68,68,0.28)"/>` +
+        `<path d="${area(fLine, hLine)}" fill="rgba(245,158,11,0.34)"/>` +
+        `<path d="${area(hLine, base)}" fill="rgba(16,185,129,0.40)"/>` +
+        stroke(uLine, "#ef4444") +
+        stroke(fLine, "#f59e0b") +
+        stroke(hLine, "#10b981") +
+        xLabels.join("") +
+        `<line id="trend-xhair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,2" style="display:none;"/>` +
+        `<circle id="trend-dot-h" r="3" fill="#10b981" style="display:none;"/>` +
+        `<circle id="trend-dot-f" r="3" fill="#f59e0b" style="display:none;"/>` +
+        `<rect id="trend-hit" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;"/>`;
+
+      const first = pts[0], last = pts[pts.length - 1];
+      axis.textContent = `${first.label} → ${last.label}`;
+
+      const hit = document.getElementById("trend-hit");
+      const xhair = document.getElementById("trend-xhair");
+      const dotH = document.getElementById("trend-dot-h");
+      const dotF = document.getElementById("trend-dot-f");
+      const showIdx = (idx) => {
+        const p = pts[idx];
+        const cx = xOf(idx);
+        xhair.setAttribute("x1", cx); xhair.setAttribute("x2", cx); xhair.style.display = "";
+        dotH.setAttribute("cx", cx); dotH.setAttribute("cy", yOf(p.h)); dotH.style.display = "";
+        dotF.setAttribute("cx", cx); dotF.setAttribute("cy", yOf(p.h + p.f)); dotF.style.display = "";
+        const hp = ((p.h / p.tot) * 100).toFixed(1);
+        const fp = ((p.f / p.tot) * 100).toFixed(1);
+        const up = ((p.u / p.tot) * 100).toFixed(1);
+        tip.innerHTML =
+          `<div style="color:#e2e8f0;font-weight:600;margin-bottom:2px;">${p.label}</div>` +
+          `<div class="green">Healthy ≥3S: ${fmtTB(p.h)} (${hp}%)</div>` +
+          `<div class="amber">Fragile 1–2S: ${fmtTB(p.f)} (${fp}%)</div>` +
+          `<div class="red">Unseeded 0S: ${fmtTB(p.u)} (${up}%)</div>` +
+          `<div class="muted" style="margin-top:2px;">Seeders: ${fmtNum(p.seeders)} · Leechers: ${fmtNum(p.leechers)}</div>`;
+        tip.style.display = "block";
+        tip.style.left = cx > W * 0.58 ? "10px" : "auto";
+        tip.style.right = cx > W * 0.58 ? "auto" : "10px";
+      };
+      hit.onmousemove = (e) => {
+        const rect = svg.getBoundingClientRect();
+        const relX = ((e.clientX - rect.left) / rect.width) * W;
+        const frac = Math.max(0, Math.min(1, (relX - padL) / plotW));
+        const targetMs = minT + frac * spanT;
+        let best = 0, bestDiff = Infinity;
+        for (let i = 0; i < pts.length; i++) {
+          const diff = Math.abs(pts[i].ms - targetMs);
+          if (diff < bestDiff) { bestDiff = diff; best = i; }
+        }
+        showIdx(best);
+      };
+      hit.onmouseleave = () => {
+        xhair.style.display = "none";
+        dotH.style.display = "none";
+        dotF.style.display = "none";
+        tip.style.display = "none";
+      };
+    }
+
+    function selectTrendRange(range) {
+      window._trendRange = range;
+      document.querySelectorAll(".range-tabs button[data-range]").forEach(b => b.classList.toggle("active", b.dataset.range === range));
+      renderStackedChart(buildTrendSeries(range), range);
+    }
+
+    async function loadGroups() {
+      const { groups } = await (await fetch("/api/groups" + (state.excludeEmbargo ? "?exclude_embargo=1" : ""))).json();
+      const tbody = document.getElementById("groups-body");
+      tbody.innerHTML = "";
+      groups.forEach(g => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><a href="#explorer" class="cyan mono" data-grp="${g.group_name}" style="text-decoration:none;">${g.group_name}</a></td>
+          <td class="num">${fmtCompact(g.total_files)}</td>
+          <td class="num">${fmtBytes(g.total_bytes)}</td>
+          <td class="num">${g.live_avg_seeders ?? "—"}</td>
+          <td class="num hide-sm ${g.live_zero_bytes > 0 ? "red" : ""}">${fmtBytes(g.live_zero_bytes)}</td>
+          <td class="num ${g.live_zero_files > 0 ? "red" : ""}">${fmtCompact(g.live_zero_files)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+      tbody.querySelectorAll("a[data-grp]").forEach(a => {
+        a.onclick = () => { state.group = a.dataset.grp; state.page = 1; loadTorrents(); };
+      });
+    }
+
+    let torrentsAbort = null;
+    async function loadTorrents() {
+      if (torrentsAbort) torrentsAbort.abort();
+      torrentsAbort = new AbortController();
+      const chip = document.getElementById("active-group-chip");
+      chip.innerHTML = state.group ? `<span class="pill chip" id="chip-clear">${state.group} ×</span>` : "";
+      if (state.group) {
+        document.getElementById("chip-clear").onclick = () => { state.group = ""; state.page = 1; loadTorrents(); };
+      }
+
+      const q = document.getElementById("search-q").value;
+      const flt = document.getElementById("filter-status").value;
+      const sort = document.getElementById("sort-by").value;
+      const qs = new URLSearchParams({ q, group: state.group, filter: flt, sort, page: state.page, limit: state.limit });
+      if (state.excludeEmbargo) qs.set("exclude_embargo", "1");
+      let data;
+      try {
+        data = await (await fetch("/api/torrents?" + qs, { signal: torrentsAbort.signal })).json();
+      } catch (e) {
+        if (e.name === "AbortError") return;
+        throw e;
+      }
+      const tbody = document.getElementById("torrents-body");
+      tbody.innerHTML = "";
+      data.items.forEach(t => {
+        const liveStr = t.live_scraped_at ? `${t.live_seeders} / ${t.live_leechers}` : "—";
+        const seedCls = t.live_seeders === 0 ? "red" : t.live_seeders <= 2 ? "amber" : "green";
+        const np = t.peers_sampled || 0;
+        const seeded = (t.live_seeders || 0) >= 1;
+        const isComplete = t.pieces_ge1_pct === 100;
+        const underSampled = np > 0 && np < 3 && !isComplete;
+        const isArchive = (t.num_files || 0) <= 1;
+        const booksTotal = (t.books_ge1 || 0) + (t.books_broken || 0);
+        const totalFiles = t.num_files || booksTotal || 0;
+
+        let booksCell = isArchive ? `<span class="amber">1 archive</span>` : `${fmtNum(totalFiles)} files`;
+        let booksCls = "muted";
+        let recovCell = "—";
+        let recovCls = "muted";
+
+        if (isComplete && np > 0) {
+          recovCell = `100% (${np}p)`;
+          recovCls = "green";
+          if (isArchive) {
+            booksCell = "Archive OK";
+            booksCls = "green";
+          } else if (totalFiles > 0) {
+            booksCell = `${fmtNum(totalFiles)}/${fmtNum(totalFiles)}`;
+            booksCls = "green";
+          }
+        } else if (seeded && np > 0) {
+          // Tracker reports >=1 full seeder; our sample only reached partial leechers
+          recovCell = `<span title="Tracker reports ${t.live_seeders} seeder(s); sampled ${np} partial peer(s)">Seeded (${np}p)</span>`;
+        } else if (t.pieces_ge1_pct != null && np > 0) {
+          if (underSampled) {
+            recovCell = `<span title="0 seeders; only ${np} peer(s) reached (${t.pieces_ge1_pct}% observed)">Low sample (${np}p)</span>`;
+            if (!isArchive && t.books_ge1 != null && booksTotal > 0 && t.books_ge1 > 0) {
+              booksCell = `≥${fmtNum(t.books_ge1)}/${fmtNum(booksTotal)}`;
+            }
+          } else {
+            recovCell = `${t.pieces_ge1_pct}% (${np}p)`;
+            recovCls = t.pieces_ge1_pct > 0 ? "amber" : "red";
+            if (isArchive) {
+              booksCell = "Archive broken";
+              booksCls = "red";
+            } else if (t.books_ge1 != null && booksTotal > 0) {
+              booksCell = `${fmtNum(t.books_ge1)}/${fmtNum(booksTotal)}`;
+              booksCls = t.books_broken === 0 ? "green" : "amber";
+            }
+          }
+        }
+        const tr = document.createElement("tr");
+        const embBadge = t.embargo ? `<span class="emb-tag" title="Held back under release embargo before takedown">embargo</span>` : "";
+        tr.innerHTML = `
+          <td class="name-cell" title="${t.display_name}">${t.display_name}${embBadge}</td>
+          <td class="muted mono hide-sm">${t.group_name}</td>
+          <td class="num">${fmtBytes(t.data_size)}</td>
+          <td class="num ${seedCls}">${liveStr}</td>
+          <td class="num hide-sm ${booksCls}">${booksCell}</td>
+          <td class="num hide-sm ${recovCls}">${recovCell}</td>
+          <td class="mono hide-sm ${t.last_seen_complete_at ? "" : "red"}" title="Last checked: ${fmtTs(t.live_scraped_at)}">${fmtTs(t.last_seen_complete_at)}</td>
+          <td><button data-hash="${t.btih}" title="${t.btih}">${(t.btih || "").slice(0, 8)}…</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+      tbody.querySelectorAll("button[data-hash]").forEach(btn => {
+        btn.onclick = () => {
+          const orig = btn.textContent;
+          navigator.clipboard.writeText(btn.dataset.hash);
+          btn.textContent = "Copied";
+          setTimeout(() => btn.textContent = orig, 1200);
+        };
+      });
+      const pages = Math.max(1, Math.ceil(data.total / state.limit));
+      document.getElementById("page-info").textContent =
+        `Page ${state.page} / ${pages} · ${fmtNum(data.total)} torrents${state.group ? " in " + state.group : ""}`;
+      document.getElementById("prev-page").disabled = state.page <= 1;
+      document.getElementById("next-page").disabled = state.page >= pages;
+    }
+
+    document.getElementById("toggle-embargo").onchange = (e) => {
+      state.excludeEmbargo = e.target.checked;
+      state.page = 1;
+      Promise.all([loadOverview(), loadGroups(), loadTorrents()]);
+    };
+    document.querySelectorAll(".range-tabs button[data-range]").forEach(b => {
+      b.onclick = () => selectTrendRange(b.dataset.range);
+    });
+    document.getElementById("btn-clear-group").onclick = () => { state.group = ""; state.page = 1; loadTorrents(); };
+    let searchTimer = null;
+    document.getElementById("search-q").oninput = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { state.page = 1; loadTorrents(); }, 300);
+    };
+    document.getElementById("filter-status").onchange = () => { state.page = 1; loadTorrents(); };
+    document.getElementById("sort-by").onchange = () => { state.page = 1; loadTorrents(); };
+    document.getElementById("prev-page").onclick = () => { if (state.page > 1) { state.page--; loadTorrents(); } };
+    document.getElementById("next-page").onclick = () => { state.page++; loadTorrents(); };
+
+    (async () => {
+      await Promise.all([loadOverview(), loadGroups(), loadTorrents()]);
+      setInterval(() => Promise.all([loadOverview(), loadGroups()]), 120000);
+    })();
+  </script>
+</body>
+</html>

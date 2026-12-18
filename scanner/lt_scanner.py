@@ -1,0 +1,582 @@
+#!/usr/bin/env python3
+"""
+Zero-disk, read-only libtorrent micro-health observer.
+- Uses uTP, MSE/PE, IPv6, UPnP/NAT-PMP, BEP 55 holepunching, DHT, PEX, and BEP 9 ut_metadata.
+- Never downloads or uploads payloads (upload_mode + piece priority 0 + /tmp save path).
+- Pure DHT + PEX (no tracker announces) with configurable connection caps.
+"""
+
+import json
+import os
+import random
+import signal
+import sqlite3
+import time
+import urllib.request
+import warnings
+import zlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+import libtorrent as lt
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
+WORKER_URL = os.environ.get("WORKER_URL", "").rstrip("/")
+BASE_DIR = Path(__file__).resolve().parent
+TOKEN_PATH = BASE_DIR / ".ingest_token"
+META_CACHE_DB = BASE_DIR / "metadata_cache.db"
+LOCAL_CATALOG_DB = BASE_DIR / "torrents.db"
+DUMMY_SAVE_DIR = Path("/tmp/aa-lt-null")
+DHT_STATE_FILE = BASE_DIR / ".dht_state"
+
+LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "51415"))
+CONCURRENT_TORRENTS = int(os.environ.get("CONCURRENT_TORRENTS", "16"))
+MAX_GLOBAL_CONNECTIONS = int(os.environ.get("MAX_GLOBAL_CONNECTIONS", "64"))
+MAX_CONN_PER_TORRENT = int(os.environ.get("MAX_CONN_PER_TORRENT", "12"))
+CONNECTION_SPEED = int(os.environ.get("CONNECTION_SPEED", "10"))
+BATCH_PUSH_SIZE = 30
+CYCLE_PAUSE_SEC = 180
+
+# Dwell budgets (seconds): (max_dwell, empty_skip_after)
+TIER_BUDGETS = {
+    "dead": (35.0, 18.0),     # 0-seeder: give DHT + PEX + holepunching time
+    "fragile": (22.0, 13.0),  # 1-2 seeder: early-exit once >=3 seeders + metadata
+    "audit": (16.0, 10.0),    # 3+ seeder audit slice
+}
+MIN_DWELL_EARLY_EXIT = 6.0
+
+running = True
+
+
+def _handle_signal(_sig, _frame):
+    global running
+    running = False
+
+
+signal.signal(signal.SIGTERM, _handle_signal)
+signal.signal(signal.SIGINT, _handle_signal)
+
+
+def init_meta_cache() -> None:
+    conn = sqlite3.connect(META_CACHE_DB, timeout=30.0)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS torrent_layout (
+            btih TEXT PRIMARY KEY,
+            piece_length INTEGER NOT NULL,
+            file_lengths_z BLOB NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_cached_layout(btih: str) -> Optional[Tuple[int, List[int]]]:
+    conn = sqlite3.connect(META_CACHE_DB, timeout=30.0)
+    row = conn.execute(
+        "SELECT piece_length, file_lengths_z FROM torrent_layout WHERE btih = ?", (btih,)
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return int(row[0]), json.loads(zlib.decompress(row[1]).decode("utf-8"))
+
+
+def save_cached_layout(btih: str, piece_length: int, file_lengths: List[int]) -> None:
+    blob = zlib.compress(json.dumps(file_lengths, separators=(",", ":")).encode("utf-8"), level=6)
+    conn = sqlite3.connect(META_CACHE_DB, timeout=30.0)
+    conn.execute(
+        "INSERT OR REPLACE INTO torrent_layout (btih, piece_length, file_lengths_z) VALUES (?, ?, ?)",
+        (btih, piece_length, blob),
+    )
+    conn.commit()
+    conn.close()
+
+
+def extract_layout_from_ti(ti: Any) -> Optional[Tuple[int, List[int]]]:
+    try:
+        piece_len = int(ti.piece_length())
+        if piece_len <= 0:
+            return None
+        fs = ti.files()
+        n_files = fs.num_files()
+        pad_flag = getattr(lt.file_storage, "flag_pad_file", 0)
+        file_lengths: List[int] = []
+        for i in range(n_files):
+            ln = int(fs.file_size(i))
+            path = str(fs.file_path(i))
+            flags = int(fs.file_flags(i)) if pad_flag else 0
+            is_pad = bool(flags & pad_flag) or "/.pad/" in path or path.startswith(".pad/") or "_____padding_file_" in path
+            file_lengths.append(-ln if is_pad else ln)
+        return piece_len, file_lengths
+    except Exception:
+        return None
+
+
+def compute_book_health(piece_length: int, file_lengths: List[int], counts: List[int]) -> Tuple[int, int, int]:
+    """Maps per-piece copy counts across exact file byte-ranges -> (books_ge3, books_ge1, books_broken)."""
+    n_pieces = len(counts)
+    ge3 = ge1 = broken = offset = 0
+    for flen in file_lengths:
+        if flen < 0:
+            offset += -flen
+            continue
+        if flen == 0:
+            continue
+        if n_pieces == 0:
+            broken += 1
+            offset += flen
+            continue
+        p_start = offset // piece_length
+        p_end = (offset + flen - 1) // piece_length
+        offset += flen
+        if p_start >= n_pieces:
+            broken += 1
+            continue
+        min_c = min(counts[p_start : min(p_end, n_pieces - 1) + 1])
+        if min_c >= 3:
+            ge3 += 1
+            ge1 += 1
+        elif min_c >= 1:
+            ge1 += 1
+        else:
+            broken += 1
+    return ge3, ge1, broken
+
+
+def create_session() -> lt.session:
+    DUMMY_SAVE_DIR.mkdir(parents=True, exist_ok=True)
+    settings = {
+        "user_agent": "aa-micro-scanner/5.0",
+        "listen_interfaces": f"0.0.0.0:{LISTEN_PORT},[::]:{LISTEN_PORT}",
+        "enable_dht": True,
+        "enable_lsd": False,
+        "enable_upnp": True,
+        "enable_natpmp": True,
+        "enable_outgoing_utp": True,
+        "enable_incoming_utp": True,
+        "enable_outgoing_tcp": True,
+        "enable_incoming_tcp": True,
+        "out_enc_policy": lt.enc_policy.enabled,
+        "in_enc_policy": lt.enc_policy.enabled,
+        "allowed_enc_level": lt.enc_level.both,
+        "prefer_rc4": False,
+        "connections_limit": MAX_GLOBAL_CONNECTIONS,
+        "connection_speed": CONNECTION_SPEED,
+        "allow_multiple_connections_per_ip": False,
+        "dht_bootstrap_nodes": (
+            "router.bittorrent.com:6881,"
+            "dht.transmissionbt.com:6881,"
+            "router.utorrent.com:6881,"
+            "dht.libtorrent.org:25401"
+        ),
+        "active_downloads": -1,
+        "active_seeds": -1,
+        "active_limit": CONCURRENT_TORRENTS + 4,
+        "download_rate_limit": 0,
+        "upload_rate_limit": 16 * 1024,  # 16 KB/s tiny cap (metadata only)
+        "alert_mask": lt.alert.category_t.error_notification,
+    }
+    ses = lt.session(settings)
+    if DHT_STATE_FILE.exists():
+        try:
+            raw = DHT_STATE_FILE.read_bytes()
+            ses.load_state(lt.bdecode(raw))
+        except Exception:
+            pass
+    return ses
+
+
+def save_dht_state(ses: lt.session) -> None:
+    try:
+        state = ses.save_state(lt.save_state_flags_t.save_dht_state)
+        DHT_STATE_FILE.write_bytes(lt.bencode(state))
+    except Exception:
+        pass
+
+
+@dataclass
+class ActiveScan:
+    btih: str
+    tier: str
+    handle: Any
+    added_at: float
+    layout: Optional[Tuple[int, List[int]]] = None
+    metadata_saved: bool = False
+    best_peers: int = 0
+    best_dht_peers: int = 0
+    best_full_seeders: int = 0
+    best_bf_max: Optional[int] = None
+    best_ge3_pct: Optional[int] = None
+    best_ge1_pct: Optional[int] = None
+    best_min_copies: Optional[int] = None
+    best_counts: Optional[List[int]] = None
+    seen_peer_ips: Set[str] = field(default_factory=set)
+    utp_peers: int = 0
+    enc_peers: int = 0
+
+
+def sample_active(scan: ActiveScan) -> Tuple[int, int]:
+    """Updates scan's best observed snapshot; returns (current_list_peers, current_connected)."""
+    h = scan.handle
+    if not h.is_valid():
+        return 0, 0
+    s = h.status()
+    scan.best_dht_peers = max(scan.best_dht_peers, int(s.list_peers or 0), int(s.num_peers or 0))
+
+    if s.has_metadata and not scan.metadata_saved:
+        ti = h.torrent_file()
+        # Immediately zero all piece priorities + enforce upload_mode so zero bytes download
+        try:
+            h.set_flags(lt.torrent_flags.upload_mode)
+            h.prioritize_pieces([0] * ti.num_pieces())
+        except Exception:
+            pass
+        if scan.layout is None:
+            got = extract_layout_from_ti(ti)
+            if got is not None:
+                scan.layout = got
+                save_cached_layout(scan.btih, got[0], got[1])
+        scan.metadata_saved = True
+
+    peers = h.get_peer_info()
+    connected = []
+    utp_cnt = 0
+    enc_cnt = 0
+    full_seeders = 0
+    bf_max: Optional[int] = None
+    for p in peers:
+        flags = p.flags
+        if (flags & p.connecting) or (flags & p.handshake):
+            continue
+        connected.append(p)
+        scan.seen_peer_ips.add(f"{p.ip[0]}:{p.ip[1]}")
+        if hasattr(p, "utp_socket") and (flags & p.utp_socket):
+            utp_cnt += 1
+        if (hasattr(p, "rc4_encrypted") and (flags & p.rc4_encrypted)) or (
+            hasattr(p, "plaintext_encrypted") and (flags & p.plaintext_encrypted)
+        ):
+            enc_cnt += 1
+        pct = min(100, max(0, int(round(float(p.progress) * 100.0))))
+        if (flags & p.seed) or p.progress >= 0.9999:
+            full_seeders += 1
+            pct = 100
+        bf_max = pct if bf_max is None else max(bf_max, pct)
+
+    n_conn = len(connected)
+    scan.utp_peers = max(scan.utp_peers, utp_cnt)
+    scan.enc_peers = max(scan.enc_peers, enc_cnt)
+    scan.best_full_seeders = max(scan.best_full_seeders, full_seeders)
+    if bf_max is not None:
+        scan.best_bf_max = bf_max if scan.best_bf_max is None else max(scan.best_bf_max, bf_max)
+
+    if n_conn >= scan.best_peers and n_conn > 0:
+        avail = h.piece_availability() if s.has_metadata else []
+        if avail and len(avail) > 0:
+            n_p = len(avail)
+            ge3 = sum(1 for c in avail if c >= 3)
+            ge1 = sum(1 for c in avail if c >= 1)
+            scan.best_peers = n_conn
+            scan.best_ge3_pct = int(round(ge3 * 100.0 / n_p))
+            scan.best_ge1_pct = int(round(ge1 * 100.0 / n_p))
+            scan.best_min_copies = min(avail)
+            scan.best_counts = list(avail)
+        elif scan.best_counts is None and full_seeders > 0:
+            scan.best_peers = n_conn
+            scan.best_ge1_pct = 100
+            scan.best_ge3_pct = 100 if full_seeders >= 3 else 0
+            scan.best_min_copies = full_seeders
+        elif scan.best_counts is None:
+            scan.best_peers = n_conn
+            if bf_max is not None:
+                scan.best_ge1_pct = bf_max
+                scan.best_ge3_pct = 0
+                scan.best_min_copies = 1 if bf_max == 100 else 0
+
+    return int(s.list_peers or 0), n_conn
+
+
+def finalize_scan(scan: ActiveScan) -> Dict[str, Any]:
+    books_ge3 = books_ge1 = books_broken = None
+    if scan.layout is not None and scan.best_peers > 0:
+        if scan.best_counts is not None:
+            books_ge3, books_ge1, books_broken = compute_book_health(
+                scan.layout[0], scan.layout[1], scan.best_counts
+            )
+        elif scan.best_ge1_pct == 100:
+            n_books = sum(1 for x in scan.layout[1] if x > 0)
+            books_ge1 = n_books
+            books_ge3 = n_books if (scan.best_ge3_pct == 100) else 0
+            books_broken = 0
+
+    dht_peers = max(scan.best_dht_peers, len(scan.seen_peer_ips))
+    return {
+        "btih": scan.btih,
+        "tier": scan.tier,
+        "utp": scan.utp_peers,
+        "enc": scan.enc_peers,
+        "dht_peers": dht_peers,
+        "bitfield_max_pct": scan.best_bf_max,
+        "bitfield_union_pct": scan.best_ge1_pct if scan.best_ge1_pct is not None else scan.best_bf_max,
+        "pieces_ge3_pct": scan.best_ge3_pct,
+        "pieces_ge1_pct": scan.best_ge1_pct,
+        "min_piece_copies": scan.best_min_copies,
+        "peers_sampled": scan.best_peers,
+        "books_ge3": books_ge3,
+        "books_ge1": books_ge1,
+        "books_broken": books_broken,
+    }
+
+
+def fetch_api_hashes(flt: str, max_pages: int = 35, sort: str = "live_seed_asc", extra_qs: str = "") -> List[str]:
+    out: List[str] = []
+    for page in range(1, max_pages + 1):
+        url = f"{WORKER_URL}/api/torrents?filter={flt}&sort={sort}&limit=100&page={page}{extra_qs}"
+        req = urllib.request.Request(url, headers={"User-Agent": "aa-micro-scanner/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read())
+        items = data.get("items") or []
+        if not items:
+            break
+        for it in items:
+            out.append(it["btih"].lower())
+        if len(items) < 100:
+            break
+        time.sleep(0.1)
+    return out
+
+
+def fetch_priority_queue() -> List[Tuple[str, str]]:
+    seen: Set[str] = set()
+    queue: List[Tuple[str, str]] = []
+    try:
+        # 1. All public (non-embargoed) 0-seeder swarms first
+        dead_pub = fetch_api_hashes("zero_live", max_pages=15, sort="size_desc", extra_qs="&exclude_embargo=1")
+        random.shuffle(dead_pub)
+        for h in dead_pub:
+            if h not in seen:
+                seen.add(h)
+                queue.append((h, "dead"))
+
+        # 2. All public fragile (1-2 seeder) swarms next
+        frag_pub = fetch_api_hashes("low_live", max_pages=60, sort="live_seed_asc", extra_qs="&exclude_embargo=1")
+        for i in range(0, len(frag_pub), 500):
+            chunk = frag_pub[i : i + 500]
+            random.shuffle(chunk)
+            for h in chunk:
+                if h not in seen:
+                    seen.add(h)
+                    queue.append((h, "fragile"))
+
+        # 3. Rotating sample of embargoed 0S swarms (fast audit budget)
+        dead_all = fetch_api_hashes("zero_live", max_pages=40, sort="size_desc")
+        dead_emb = [h for h in dead_all if h not in seen]
+        random.shuffle(dead_emb)
+        for h in dead_emb[:400]:
+            seen.add(h)
+            queue.append((h, "audit"))
+
+        # 4. Embargoed fragile (1-2 seeder) swarms
+        frag_all = fetch_api_hashes("low_live", max_pages=80, sort="live_seed_asc")
+        frag_emb = [h for h in frag_all if h not in seen]
+        random.shuffle(frag_emb)
+        for h in frag_emb:
+            seen.add(h)
+            queue.append((h, "fragile"))
+    except Exception as exc:
+        print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] API queue fetch failed ({exc}), using local DB fallback", flush=True)
+        if LOCAL_CATALOG_DB.exists():
+            conn = sqlite3.connect(LOCAL_CATALOG_DB)
+            for (h,) in conn.execute("SELECT btih FROM torrents WHERE obsolete = 0 AND COALESCE(live_seeders,0) = 0").fetchall():
+                hl = h.lower()
+                if hl not in seen:
+                    seen.add(hl)
+                    queue.append((hl, "dead"))
+            for (h,) in conn.execute("SELECT btih FROM torrents WHERE obsolete = 0 AND live_seeders BETWEEN 1 AND 2").fetchall():
+                hl = h.lower()
+                if hl not in seen:
+                    seen.add(hl)
+                    queue.append((hl, "fragile"))
+            conn.close()
+
+    if LOCAL_CATALOG_DB.exists():
+        try:
+            conn = sqlite3.connect(LOCAL_CATALOG_DB)
+            rows = conn.execute("SELECT btih FROM torrents WHERE obsolete = 0 AND live_seeders >= 3").fetchall()
+            conn.close()
+            healthy = [r[0].lower() for r in rows if r[0].lower() not in seen]
+            random.shuffle(healthy)
+            for h in healthy[:150]:
+                queue.append((h, "audit"))
+        except Exception:
+            pass
+    return queue
+
+
+def push_batch(token: str, batch: List[Dict[str, Any]], dht_nodes: int) -> None:
+    if not batch:
+        return
+    payload_items = [{k: v for k, v in x.items() if k not in ("tier", "utp", "enc")} for x in batch]
+    req = urllib.request.Request(
+        f"{WORKER_URL}/api/ingest-dht",
+        data=json.dumps({"items": payload_items}).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": "aa-micro-scanner/5.0",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as r:
+        res = json.loads(r.read())
+        sampled = sum(1 for x in batch if (x.get("peers_sampled") or 0) > 0)
+        tot_peers = sum(x.get("peers_sampled") or 0 for x in batch)
+        tot_dht = sum(x.get("dht_peers") or 0 for x in batch)
+        tot_utp = sum(x.get("utp") or 0 for x in batch)
+        tot_enc = sum(x.get("enc") or 0 for x in batch)
+        conf3 = sum(1 for x in batch if (x.get("peers_sampled") or 0) >= 3)
+        mapped = sum(1 for x in batch if x.get("books_ge1") is not None)
+        tiers = {t: sum(1 for x in batch if x.get("tier") == t) for t in ("dead", "fragile", "audit")}
+        t_str = "/".join(f"{k[0].upper()}:{v}" for k, v in tiers.items() if v)
+        print(
+            f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Pushed {res.get('updated')} [{t_str}] "
+            f"sampled={sampled}/{len(batch)} (peers={tot_peers}, >=3p={conf3}, utp={tot_utp}, enc={tot_enc}, "
+            f"dht_p={tot_dht}, mapped={mapped}, dht_nodes={dht_nodes})",
+            flush=True,
+        )
+
+
+def add_magnet(ses: lt.session, btih: str, tier: str) -> ActiveScan:
+    # Pure DHT + PEX magnet (NO tracker URL — zero load on OpenTrackr)
+    params = lt.parse_magnet_uri(f"magnet:?xt=urn:btih:{btih}")
+    params.save_path = str(DUMMY_SAVE_DIR)
+    params.flags = (
+        lt.torrent_flags.upload_mode
+        | lt.torrent_flags.update_subscribe
+    )
+    params.flags &= ~lt.torrent_flags.auto_managed
+    params.flags &= ~lt.torrent_flags.paused
+    h = ses.add_torrent(params)
+    h.set_max_connections(MAX_CONN_PER_TORRENT)
+    h.set_upload_limit(8 * 1024)
+    return ActiveScan(
+        btih=btih,
+        tier=tier,
+        handle=h,
+        added_at=time.monotonic(),
+        layout=get_cached_layout(btih),
+    )
+
+
+def main():
+    if not WORKER_URL:
+        raise SystemExit("Set WORKER_URL (e.g. export WORKER_URL=https://your-worker.example.com) before running.")
+    init_meta_cache()
+    token = os.environ.get("INGEST_TOKEN", "").strip() or (
+        TOKEN_PATH.read_text(encoding="utf-8").strip() if TOKEN_PATH.exists() else ""
+    )
+    if not token:
+        raise SystemExit("Set INGEST_TOKEN env var or create a .ingest_token file alongside lt_scanner.py.")
+    ses = create_session()
+    print(
+        f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Starting libtorrent Micro-Health Scanner v5.0 "
+        f"(lt={lt.__version__}, slots={CONCURRENT_TORRENTS}, max_conn={MAX_GLOBAL_CONNECTIONS}, "
+        f"uTP+MSE+IPv6+UPnP, port={LISTEN_PORT}, zero-disk)",
+        flush=True,
+    )
+
+    # Give DHT a few seconds to bootstrap on initial start
+    for _ in range(10):
+        if not running or ses.status().dht_nodes >= 20:
+            break
+        time.sleep(1)
+
+    last_state_save = time.monotonic()
+    while running:
+        try:
+            queue = fetch_priority_queue()
+            n_dead = sum(1 for _, t in queue if t == "dead")
+            n_frag = sum(1 for _, t in queue if t == "fragile")
+            n_aud = sum(1 for _, t in queue if t == "audit")
+            print(
+                f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Cycle start: {len(queue)} torrents "
+                f"(dead={n_dead}, fragile={n_frag}, audit={n_aud}, dht_nodes={ses.status().dht_nodes})",
+                flush=True,
+            )
+
+            q_idx = 0
+            active: Dict[str, ActiveScan] = {}
+            batch: List[Dict[str, Any]] = []
+
+            while running and (q_idx < len(queue) or active):
+                # Drain alert queue so memory never grows
+                ses.pop_alerts()
+
+                # Fill open slots
+                while running and len(active) < CONCURRENT_TORRENTS and q_idx < len(queue):
+                    btih, tier = queue[q_idx]
+                    q_idx += 1
+                    try:
+                        active[btih] = add_magnet(ses, btih, tier)
+                    except Exception:
+                        pass
+
+                now = time.monotonic()
+                done_keys: List[str] = []
+                for btih, scan in active.items():
+                    list_p, conn_p = sample_active(scan)
+                    age = now - scan.added_at
+                    max_dwell, empty_skip = TIER_BUDGETS[scan.tier]
+                    early_safe = (
+                        age >= MIN_DWELL_EARLY_EXIT
+                        and scan.layout is not None
+                        and scan.best_full_seeders >= 3
+                    )
+                    empty_early = age >= empty_skip and list_p == 0 and conn_p == 0 and scan.best_peers == 0
+                    if early_safe or empty_early or age >= max_dwell:
+                        done_keys.append(btih)
+
+                for btih in done_keys:
+                    scan = active.pop(btih)
+                    batch.append(finalize_scan(scan))
+                    try:
+                        ses.remove_torrent(scan.handle, lt.session.delete_files)
+                    except Exception:
+                        pass
+
+                if len(batch) >= BATCH_PUSH_SIZE:
+                    try:
+                        push_batch(token, batch, ses.status().dht_nodes)
+                    except Exception as exc:
+                        print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Push error: {exc}", flush=True)
+                    batch = []
+
+                if now - last_state_save > 600:
+                    save_dht_state(ses)
+                    last_state_save = now
+
+                time.sleep(1.5)
+
+            if batch:
+                try:
+                    push_batch(token, batch, ses.status().dht_nodes)
+                except Exception as exc:
+                    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Push error: {exc}", flush=True)
+            save_dht_state(ses)
+        except Exception as exc:
+            print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Error: {exc}", flush=True)
+
+        for _ in range(CYCLE_PAUSE_SEC):
+            if not running:
+                break
+            time.sleep(1)
+
+    save_dht_state(ses)
+
+
+if __name__ == "__main__":
+    main()

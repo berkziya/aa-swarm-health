@@ -1,0 +1,26 @@
+# Secrets & local Cloudflare config
+.ingest_token
+.dev.vars
+wrangler.jsonc
+wrangler.toml
+
+# Local databases, dumps, and catalog data (never commit torrent catalogs or backups)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sql
+!schema.sql
+*.json.gz
+*.dht_state
+.dht_state
+
+# Dependencies, build artifacts, and logs
+node_modules/
+.wrangler/
+dist/
+*.log
+__pycache__/
+*.pyc
+.DS_Store

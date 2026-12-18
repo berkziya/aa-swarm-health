@@ -1,0 +1,4 @@
+# Install libtorrent via your OS package manager (recommended on Linux/ARM64):
+#   Debian/Ubuntu/Armbian: sudo apt install python3-libtorrent
+# Or via pip on platforms with prebuilt wheels:
+libtorrent>=2.0.9

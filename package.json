@@ -1,0 +1,19 @@
+{
+  "name": "aa-swarm-health",
+  "version": "1.0.0",
+  "description": "Read-only BitTorrent swarm availability telemetry monitor (Cloudflare Workers + D1 + zero-disk libtorrent observer)",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute aa-torrent-health --local --file=./schema.sql",
+    "db:init:remote": "wrangler d1 execute aa-torrent-health --remote --file=./schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild", "workerd"]
+  }
+}
