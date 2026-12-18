@@ -446,7 +446,7 @@ async function handleGroups(env: Env, excludeEmbargo: boolean): Promise<Response
 }
 
 async function handleTorrents(env: Env, url: URL): Promise<Response> {
-  const q = (url.searchParams.get("q") || "").trim();
+  const q = (url.searchParams.get("q") || "").trim().slice(0, 128);
   const group = (url.searchParams.get("group") || "").trim();
   const flt = (url.searchParams.get("filter") || "all").trim();
   const sort = (url.searchParams.get("sort") || "size_desc").trim();
@@ -459,9 +459,9 @@ async function handleTorrents(env: Env, url: URL): Promise<Response> {
   const params: unknown[] = [];
 
   if (q) {
-    clauses.push("(display_name LIKE ? OR btih LIKE ? OR group_name LIKE ?)");
-    const like = `%${q}%`;
-    params.push(like, like, like);
+    const needle = q.toLowerCase();
+    clauses.push("(instr(lower(display_name), ?) > 0 OR instr(lower(btih), ?) > 0 OR instr(lower(group_name), ?) > 0)");
+    params.push(needle, needle, needle);
   }
   if (group) {
     clauses.push("group_name = ?");
@@ -492,9 +492,20 @@ async function handleTorrents(env: Env, url: URL): Promise<Response> {
   const orderBy = orderMap[sort] || "data_size DESC";
   const whereSql = clauses.join(" AND ");
 
-  const countRow = await env.DB.prepare(`SELECT COUNT(*) AS c FROM torrents WHERE ${whereSql}`)
-    .bind(...params)
-    .first<{ c: number }>();
+  const isUnfilteredAll = !q && !group && flt === "all" && !excludeEmbargo;
+  let totalCount: number | null = null;
+  if (isUnfilteredAll) {
+    const cachedCount = await env.DB.prepare(
+      `SELECT CAST(json_extract(value, '$.total_active') AS INTEGER) AS c FROM meta WHERE key = 'cache_overview_all'`
+    ).first<{ c: number | null }>();
+    if (cachedCount?.c != null) totalCount = cachedCount.c;
+  }
+  if (totalCount === null) {
+    const countRow = await env.DB.prepare(`SELECT COUNT(*) AS c FROM torrents WHERE ${whereSql}`)
+      .bind(...params)
+      .first<{ c: number }>();
+    totalCount = countRow?.c ?? 0;
+  }
 
   const { results } = await env.DB.prepare(
     `SELECT btih, display_name, group_name, data_size, num_files, embargo,
@@ -512,7 +523,7 @@ async function handleTorrents(env: Env, url: URL): Promise<Response> {
     .bind(...params, limit, offset)
     .all();
 
-  return json({ total: countRow?.c ?? 0, page, limit, items: results ?? [] }, 200, 30);
+  return json({ total: totalCount, page, limit, items: results ?? [] }, 200, 180);
 }
 
 async function handleHistory(env: Env, url: URL): Promise<Response> {

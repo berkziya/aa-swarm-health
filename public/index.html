@@ -6,6 +6,14 @@
   <link rel="canonical" href="https://aa.berk.tr/" />
   <title>Anna's Archive — Live Swarm Health Telemetry</title>
   <meta name="description" content="Read-only BitTorrent swarm availability telemetry for 25,386 Anna's Archive infohashes (207.8M files · 1.36 PB). No files, torrents, or magnet links hosted." />
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://aa.berk.tr/" />
+  <meta property="og:title" content="Anna's Archive — Live Swarm Health Telemetry" />
+  <meta property="og:description" content="Read-only BitTorrent swarm availability telemetry for 25,386 Anna's Archive infohashes (207.8M files · 1.36 PB). No files, torrents, or magnet links hosted." />
+  <meta name="twitter:card" content="summary" />
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="LLM API Guide" />
+  <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -1192,9 +1200,16 @@
     });
     document.getElementById("btn-clear-group").onclick = () => { state.group = ""; state.page = 1; loadTorrents(); };
     let searchTimer = null;
-    document.getElementById("search-q").oninput = () => {
+    let lastSearchVal = document.getElementById("search-q").value.trim();
+    document.getElementById("search-q").oninput = (e) => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { state.page = 1; loadTorrents(); }, 300);
+      const val = e.target.value.trim();
+      searchTimer = setTimeout(() => {
+        if (val === lastSearchVal) return;
+        lastSearchVal = val;
+        state.page = 1;
+        loadTorrents();
+      }, 450);
     };
     document.getElementById("filter-status").onchange = () => { state.page = 1; loadTorrents(); };
     document.getElementById("sort-by").onchange = () => { state.page = 1; loadTorrents(); };

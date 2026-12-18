@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Allow: /api/
+Allow: /llms.txt
+Allow: /sitemap.xml
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
+
+Sitemap: https://aa.berk.tr/sitemap.xml
