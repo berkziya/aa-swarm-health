@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+import gzip
 import json
 from pathlib import Path
 
@@ -26,7 +27,11 @@ def main() -> None:
     ap.add_argument("--include-obsolete", action="store_true", help="Include entries marked obsolete=true")
     args = ap.parse_args()
 
-    raw = json.loads(args.catalog.read_text(encoding="utf-8"))
+    if args.catalog.suffix == ".gz":
+        with gzip.open(args.catalog, "rt", encoding="utf-8") as gz:
+            raw = json.load(gz)
+    else:
+        raw = json.loads(args.catalog.read_text(encoding="utf-8"))
     if not isinstance(raw, list):
         raise SystemExit("Expected a JSON array of torrent objects.")
 
