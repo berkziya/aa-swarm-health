@@ -315,6 +315,23 @@
       font-variant-numeric: tabular-nums;
     }
     .kpi-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .kpi-spark-card {
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-spark-card > :not(.kpi-spark) {
+      position: relative;
+      z-index: 1;
+      text-shadow: 0 1px 4px rgba(7, 9, 13, 0.92);
+    }
+    .kpi-spark {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
 
     /* Help Seed CTA Panel */
     .rescue-panel {
@@ -544,10 +561,11 @@
           <div class="kpi-val red" id="kpi-dead">—</div>
           <div class="kpi-sub" id="kpi-dead-sub">—</div>
         </div>
-        <div class="kpi k-cyan">
-          <div class="kpi-label">Live Seeders</div>
-          <div class="kpi-val cyan" id="kpi-seeders">—</div>
-          <div class="kpi-sub" id="kpi-leechers-sub">—</div>
+        <div class="kpi k-cyan kpi-spark-card" title="Total reported swarm participant entries (seeders + leechers) summed across active torrents">
+          <svg id="kpi-participants-spark" class="kpi-spark" viewBox="0 0 180 64" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="kpi-label">Participant Nodes</div>
+          <div class="kpi-val cyan" id="kpi-participants">—</div>
+          <div class="kpi-sub" id="kpi-participants-sub">—</div>
         </div>
       </div>
     </section>
@@ -802,8 +820,10 @@
       document.getElementById("kpi-fragile-sub").textContent = `${fmtCompact(o.fragile_files)} files`;
       document.getElementById("kpi-dead").textContent = fmtBytes(o.dead_bytes);
       document.getElementById("kpi-dead-sub").textContent = `${fmtCompact(o.dead_files)} files · ${fmtNum(o.dead_count)} torrents`;
-      document.getElementById("kpi-seeders").textContent = fmtNum(o.total_seeders);
-      document.getElementById("kpi-leechers-sub").textContent = `${fmtNum(o.total_leechers)} leechers`;
+      const totSeeders = o.total_seeders || 0;
+      const totLeechers = o.total_leechers || 0;
+      document.getElementById("kpi-participants").textContent = fmtNum(totSeeders + totLeechers);
+      document.getElementById("kpi-participants-sub").textContent = `${fmtNum(totSeeders)} S · ${fmtNum(totLeechers)} L`;
 
       const mc = o.micro || {};
       const deadTotal = o.dead_count || 0;
@@ -913,7 +933,51 @@
         window._trendAll = daily;
       }
       window._trendAll = window._trendAll.filter(p => Number.isFinite(p._ms)).sort((a, b) => a._ms - b._ms);
-      renderStackedChart(buildTrendSeries(window._trendRange), window._trendRange);
+      const pts = buildTrendSeries(window._trendRange);
+      renderStackedChart(pts, window._trendRange);
+      renderParticipantsSpark(pts);
+    }
+
+    function renderParticipantsSpark(rawPts) {
+      const svg = document.getElementById("kpi-participants-spark");
+      if (!svg) return;
+      const pts = (rawPts || []).map(d => {
+        const s = d.total_seeders || 0;
+        const l = d.total_leechers || 0;
+        const ms = d._ms != null ? d._ms : (d.ts ? Date.parse(d.ts) : Date.parse((d.day || "") + "T00:00:00Z"));
+        return { s, tot: s + l, ms };
+      }).filter(p => Number.isFinite(p.ms) && p.tot > 0).sort((a, b) => a.ms - b.ms);
+      if (pts.length === 0) {
+        svg.innerHTML = "";
+        return;
+      }
+
+      const W = 180, H = 64, padT = 12;
+      const maxTot = Math.max(1, ...pts.map(p => p.tot));
+      const minT = pts[0].ms, maxT = pts[pts.length - 1].ms;
+      const spanT = Math.max(1, maxT - minT);
+      const drawPts = pts.length === 1 ? [pts[0], pts[0]] : pts;
+      const xOf = (i) => pts.length === 1 ? (i === 0 ? 0 : W) : ((drawPts[i].ms - minT) / spanT) * W;
+      const yOf = (v) => H - (v / maxTot) * (H - padT);
+
+      const totLine = drawPts.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.tot).toFixed(1)}`).join(" L");
+      const sLine = drawPts.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.s).toFixed(1)}`).join(" L");
+
+      svg.innerHTML =
+        `<defs>` +
+          `<linearGradient id="spark-part-grad" x1="0" y1="0" x2="0" y2="1">` +
+            `<stop offset="0%" stop-color="#38bdf8" stop-opacity="0.24"/>` +
+            `<stop offset="100%" stop-color="#38bdf8" stop-opacity="0.03"/>` +
+          `</linearGradient>` +
+          `<linearGradient id="spark-seed-grad" x1="0" y1="0" x2="0" y2="1">` +
+            `<stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/>` +
+            `<stop offset="100%" stop-color="#10b981" stop-opacity="0.04"/>` +
+          `</linearGradient>` +
+        `</defs>` +
+        `<path d="M0,${H} L${totLine} L${W},${H} Z" fill="url(#spark-part-grad)"/>` +
+        `<path d="M0,${H} L${sLine} L${W},${H} Z" fill="url(#spark-seed-grad)"/>` +
+        `<path d="M${totLine}" fill="none" stroke="rgba(56,189,248,0.62)" stroke-width="1.3" vector-effect="non-scaling-stroke"/>` +
+        `<path d="M${sLine}" fill="none" stroke="rgba(16,185,129,0.58)" stroke-width="1.1" vector-effect="non-scaling-stroke"/>`;
     }
 
     function buildTrendSeries(range) {
@@ -1066,7 +1130,9 @@
     function selectTrendRange(range) {
       window._trendRange = range;
       document.querySelectorAll(".range-tabs button[data-range]").forEach(b => b.classList.toggle("active", b.dataset.range === range));
-      renderStackedChart(buildTrendSeries(range), range);
+      const pts = buildTrendSeries(range);
+      renderStackedChart(pts, range);
+      renderParticipantsSpark(pts);
     }
 
     async function loadGroups() {
