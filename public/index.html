@@ -675,6 +675,7 @@
       .kpi-cell:nth-child(n+3) { border-bottom: 0; }
       .kpi-val { font-size: 19px; }
       .nav-links { display: none; }
+      .brand-sub { display: none; }
       .hide-sm { display: none; }
       .controls { width: 100%; }
       .controls > input[type="search"], .controls > select { width: 100%; flex: 1 1 100%; }
@@ -1056,7 +1057,8 @@
       document.getElementById("kpi-fragile-sub").textContent = `${fmtCompact(o.fragile_files)} files`;
       document.getElementById("kpi-dead").textContent = fmtBytes(o.dead_bytes);
       document.getElementById("kpi-d-pct").textContent = pD.toFixed(1) + "%";
-      document.getElementById("kpi-dead-sub").textContent = `${fmtCompact(o.dead_files)} files · ${fmtNum(o.dead_count)} torrents`;
+      document.getElementById("kpi-dead-sub").textContent = `${fmtCompact(o.dead_files)} files`;
+      document.getElementById("kpi-dead-sub").title = `${fmtNum(o.dead_count)} unseeded torrents`;
 
       const totSeeders = o.total_seeders || 0;
       const totLeechers = o.total_leechers || 0;
@@ -1222,7 +1224,7 @@
       drawSpark("spark-healthy", pts, p => p.h, c.green);
       drawSpark("spark-fragile", pts, p => p.f, c.amber);
       drawSpark("spark-dead", pts, p => p.d, c.red);
-      drawSpark("spark-participants-spark", pts.filter(p => p.s + p.l > 0), p => p.s + p.l, c.cyan, p => p.s, c.green);
+      drawSpark("kpi-participants-spark", pts.filter(p => p.s + p.l > 0), p => p.s + p.l, c.cyan, p => p.s, c.green);
 
       const pPts = pts.filter(p => p.s + p.l > 0);
       const pCell = document.getElementById("kpi-part-cell");
