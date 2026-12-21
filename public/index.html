@@ -1478,6 +1478,8 @@
         let booksCls = "muted";
         let recovCell = "—";
         let recovCls = "muted";
+        let recovTitle = "";
+        const microStamp = t.micro_checked_at ? `Micro-scanned ${fmtRel(t.micro_checked_at)} (${fmtTs(t.micro_checked_at)})` : "";
 
         const miniMeter = (pct, col) =>
           `<span class="meter-bar"><span class="meter-fill" style="width:${pct}%;background:${col}"></span></span>`;
@@ -1485,6 +1487,7 @@
         if (isComplete && np > 0) {
           recovCell = `<span class="meter">${miniMeter(100, "var(--green)")}<span>100% (${np}p)</span></span>`;
           recovCls = "green";
+          recovTitle = `100% of pieces observed across ${np} peer(s)${microStamp ? " · " + microStamp : ""}`;
           if (isArchive) {
             booksCell = "Archive OK";
             booksCls = "green";
@@ -1493,10 +1496,12 @@
             booksCls = "green";
           }
         } else if (seeded && np > 0) {
-          recovCell = `<span title="Tracker reports ${t.live_seeders} seeder(s); sampled ${np} partial peer(s)">Seeded (${np}p)</span>`;
+          recovCell = `Seeded (${np}p)`;
+          recovTitle = `Tracker reports ${t.live_seeders} seeder(s); micro-scan sampled ${np} partial peer(s)${microStamp ? " · " + microStamp : ""}`;
         } else if (t.pieces_ge1_pct != null && np > 0) {
           if (underSampled) {
-            recovCell = `<span title="0 seeders; only ${np} peer(s) reached (${t.pieces_ge1_pct}% observed)">Low sample (${np}p)</span>`;
+            recovCell = `Low sample (${np}p)`;
+            recovTitle = `0 seeders; only ${np} peer(s) reached (${t.pieces_ge1_pct}% observed)${microStamp ? " · " + microStamp : ""}`;
             if (!isArchive && t.books_ge1 != null && booksTotal > 0 && t.books_ge1 > 0) {
               booksCell = `≥${fmtNum(t.books_ge1)}/${fmtNum(booksTotal)}`;
             }
@@ -1504,6 +1509,7 @@
             const mCol = t.pieces_ge1_pct > 0 ? "var(--amber)" : "var(--red)";
             recovCell = `<span class="meter">${miniMeter(t.pieces_ge1_pct, mCol)}<span>${t.pieces_ge1_pct}% (${np}p)</span></span>`;
             recovCls = t.pieces_ge1_pct > 0 ? "amber" : "red";
+            recovTitle = `${t.pieces_ge1_pct}% of pieces observed across ${np} peer(s)${microStamp ? " · " + microStamp : ""}`;
             if (isArchive) {
               booksCell = "Archive broken";
               booksCls = "red";
@@ -1521,7 +1527,7 @@
           <td class="num">${fmtBytes(t.data_size)}</td>
           <td class="num ${seedCls}">${liveStr}</td>
           <td class="num hide-sm ${booksCls}">${booksCell}</td>
-          <td class="num hide-sm ${recovCls}">${recovCell}</td>
+          <td class="num hide-sm ${recovCls}"${recovTitle ? ` title="${recovTitle}"` : ""}>${recovCell}</td>
           <td class="mono hide-sm ${t.last_seen_complete_at ? "" : "red"}" title="Last seeded: ${fmtTs(t.last_seen_complete_at)} · Last checked: ${fmtTs(t.live_scraped_at)}">${fmtRel(t.last_seen_complete_at)}</td>
           <td><button class="hash-btn" data-hash="${t.btih}" title="${t.btih}">${(t.btih || "").slice(0, 8)}…</button></td>
         `;
