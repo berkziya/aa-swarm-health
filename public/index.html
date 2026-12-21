@@ -1518,6 +1518,10 @@
               booksCls = t.books_broken === 0 ? "green" : "amber";
             }
           }
+        } else if (seeded) {
+          recovCell = "Seeded";
+          recovCls = "muted";
+          recovTitle = `Inferred from OpenTrackr: ${t.live_seeders} live seeder(s); not micro-scanned`;
         }
         const tr = document.createElement("tr");
         const embBadge = t.embargo ? ` <span class="emb-tag" title="Held back under release embargo before takedown">embargo</span>` : "";
