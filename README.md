@@ -3,7 +3,6 @@
 Read-only BitTorrent swarm availability monitor built on Cloudflare Workers, D1, and an optional zero-disk `libtorrent` observer.
 
 - **Live:** [aa.berk.tr](https://aa.berk.tr) · [API](https://aa.berk.tr/api) · [llms.txt](https://aa.berk.tr/llms.txt)
-- **Mirrors:** [GitHub](https://github.com/berkziya/aa-swarm-health) · [GitWorkshop (ngit)](https://gitworkshop.dev/npub15k3xt4wg0xwufd9wcc77u786mel558843kea2hzjghg2vtkk6j6swxuefk/relay.ngit.dev/aa-swarm-health)
 - **Read-only:** No files, `.torrent` payloads, magnet links, or catalogs are hosted or included.
 
 ## Components
