@@ -1114,8 +1114,16 @@
         ? `${mc.dead_weighted_ge1_pct}%`
         : "—";
       document.getElementById("micro-books-mapped").textContent = bConfTorrents > 0 ? fmtNum(bConfTorrents) : "—";
-      document.getElementById("micro-updated").textContent = mc.last_micro_at ? fmtRel(mc.last_micro_at) : "scanning";
-      document.getElementById("micro-updated").title = mc.last_micro_at ? fmtTs(mc.last_micro_at) : "";
+      const microUpdEl = document.getElementById("micro-updated");
+      microUpdEl.textContent = mc.last_micro_at ? fmtRel(mc.last_micro_at) : "scanning";
+      const microAgeMs = mc.last_micro_at ? Date.now() - Date.parse(mc.last_micro_at) : 0;
+      if (mc.last_micro_at && microAgeMs > 30 * 60 * 1000) {
+        microUpdEl.style.color = microAgeMs > 2 * 60 * 60 * 1000 ? "var(--red)" : "var(--amber)";
+        microUpdEl.title = `DHT scanner stale — last push: ${fmtTs(mc.last_micro_at)}`;
+      } else {
+        microUpdEl.style.color = "";
+        microUpdEl.title = mc.last_micro_at ? `Last DHT micro-scan push: ${fmtTs(mc.last_micro_at)}` : "";
+      }
 
       const m = o.meta || {};
       const ok = m.last_cron_status === "ok";

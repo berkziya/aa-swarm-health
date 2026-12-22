@@ -777,18 +777,29 @@ async function handleScannerQueue(request: Request, env: Env): Promise<Response>
   if (auth !== `Bearer ${env.INGEST_TOKEN}`) {
     return json({ ok: false, error: "Unauthorized" }, 401, 0);
   }
-  const { results } = await env.DB.prepare(
-    `SELECT btih, embargo, COALESCE(live_seeders, 0) AS s
-     FROM torrents
-     WHERE live_scraped_at IS NOT NULL AND COALESCE(live_seeders, 0) <= 2
-     ORDER BY embargo ASC, COALESCE(live_seeders, 0) ASC, data_size DESC`
-  ).all<{ btih: string; embargo: number; s: number }>();
+  const [lowRes, auditRes] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT btih, embargo, COALESCE(live_seeders, 0) AS s
+       FROM torrents
+       WHERE live_scraped_at IS NOT NULL AND COALESCE(live_seeders, 0) <= 2
+       ORDER BY embargo ASC, COALESCE(live_seeders, 0) ASC, data_size DESC`
+    ),
+    env.DB.prepare(
+      `SELECT btih
+       FROM torrents
+       WHERE live_scraped_at IS NOT NULL AND COALESCE(live_seeders, 0) >= 3
+       ORDER BY COALESCE(micro_checked_at, '') ASC, data_size DESC
+       LIMIT 2500`
+    ),
+  ]);
+  const results = (lowRes.results ?? []) as { btih: string; embargo: number; s: number }[];
+  const audit_healthy = ((auditRes.results ?? []) as { btih: string }[]).map((r) => r.btih.toLowerCase());
 
   const dead_pub: string[] = [];
   const frag_pub: string[] = [];
   const dead_emb: string[] = [];
   const frag_emb: string[] = [];
-  for (const r of results ?? []) {
+  for (const r of results) {
     const h = r.btih.toLowerCase();
     if (r.embargo === 0) {
       if (r.s === 0) dead_pub.push(h);
@@ -799,7 +810,7 @@ async function handleScannerQueue(request: Request, env: Env): Promise<Response>
     }
   }
   return json(
-    { ok: true, generated_at: new Date().toISOString(), dead_pub, frag_pub, dead_emb, frag_emb },
+    { ok: true, generated_at: new Date().toISOString(), dead_pub, frag_pub, dead_emb, frag_emb, audit_healthy },
     200,
     0
   );
