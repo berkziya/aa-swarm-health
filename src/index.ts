@@ -769,6 +769,42 @@ async function handleIngestDht(request: Request, env: Env): Promise<Response> {
   }
 }
 
+async function handleScannerQueue(request: Request, env: Env): Promise<Response> {
+  if (!env.INGEST_TOKEN) {
+    return json({ ok: false, error: "INGEST_TOKEN not configured" }, 503, 0);
+  }
+  const auth = request.headers.get("Authorization") || "";
+  if (auth !== `Bearer ${env.INGEST_TOKEN}`) {
+    return json({ ok: false, error: "Unauthorized" }, 401, 0);
+  }
+  const { results } = await env.DB.prepare(
+    `SELECT btih, embargo, COALESCE(live_seeders, 0) AS s
+     FROM torrents
+     WHERE live_scraped_at IS NOT NULL AND COALESCE(live_seeders, 0) <= 2
+     ORDER BY embargo ASC, COALESCE(live_seeders, 0) ASC, data_size DESC`
+  ).all<{ btih: string; embargo: number; s: number }>();
+
+  const dead_pub: string[] = [];
+  const frag_pub: string[] = [];
+  const dead_emb: string[] = [];
+  const frag_emb: string[] = [];
+  for (const r of results ?? []) {
+    const h = r.btih.toLowerCase();
+    if (r.embargo === 0) {
+      if (r.s === 0) dead_pub.push(h);
+      else frag_pub.push(h);
+    } else {
+      if (r.s === 0) dead_emb.push(h);
+      else frag_emb.push(h);
+    }
+  }
+  return json(
+    { ok: true, generated_at: new Date().toISOString(), dead_pub, frag_pub, dead_emb, frag_emb },
+    200,
+    0
+  );
+}
+
 async function cached(
   request: Request,
   ctx: ExecutionContext,
@@ -828,6 +864,9 @@ export default {
       return cached(request, ctx, 300, () => handleHistory(env, url));
     }
     if (p === "/api/rescue") return handleRescueRemoved();
+    if (p === "/api/scanner-queue" && request.method === "GET") {
+      return handleScannerQueue(request, env);
+    }
     if (p === "/api/ingest-dht" && request.method === "POST") {
       return handleIngestDht(request, env);
     }
