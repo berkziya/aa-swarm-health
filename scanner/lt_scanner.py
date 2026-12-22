@@ -36,14 +36,16 @@ CONCURRENT_TORRENTS = int(os.environ.get("CONCURRENT_TORRENTS", "16"))
 MAX_GLOBAL_CONNECTIONS = int(os.environ.get("MAX_GLOBAL_CONNECTIONS", "64"))
 MAX_CONN_PER_TORRENT = int(os.environ.get("MAX_CONN_PER_TORRENT", "12"))
 CONNECTION_SPEED = int(os.environ.get("CONNECTION_SPEED", "10"))
-BATCH_PUSH_SIZE = 30
-CYCLE_PAUSE_SEC = 180
+BATCH_PUSH_SIZE = int(os.environ.get("BATCH_PUSH_SIZE", "60"))
+CYCLE_PAUSE_SEC = int(os.environ.get("CYCLE_PAUSE_SEC", "60"))
+ENABLE_UPNP = os.environ.get("ENABLE_UPNP", "1") == "1"
+DHT_UPLOAD_RATE_LIMIT = int(os.environ.get("DHT_UPLOAD_RATE_LIMIT", str(64 * 1024)))
 
 # Dwell budgets (seconds): (max_dwell, empty_skip_after)
 TIER_BUDGETS = {
-    "dead": (35.0, 18.0),     # 0-seeder: give DHT + PEX + holepunching time
-    "fragile": (22.0, 13.0),  # 1-2 seeder: early-exit once >=3 seeders + metadata
-    "audit": (16.0, 10.0),    # 3+ seeder audit slice
+    "dead": (55.0, 28.0),     # 0-seeder: give DHT + PEX + holepunching time
+    "fragile": (35.0, 20.0),  # 1-2 seeder: early-exit once >=3 seeders + metadata
+    "audit": (22.0, 12.0),    # 3+ seeder audit slice
 }
 MIN_DWELL_EARLY_EXIT = 6.0
 
@@ -154,9 +156,10 @@ def create_session() -> lt.session:
         "user_agent": "aa-micro-scanner/5.0",
         "listen_interfaces": f"0.0.0.0:{LISTEN_PORT},[::]:{LISTEN_PORT}",
         "enable_dht": True,
+        "dht_upload_rate_limit": DHT_UPLOAD_RATE_LIMIT,
         "enable_lsd": False,
-        "enable_upnp": True,
-        "enable_natpmp": True,
+        "enable_upnp": ENABLE_UPNP,
+        "enable_natpmp": ENABLE_UPNP,
         "enable_outgoing_utp": True,
         "enable_incoming_utp": True,
         "enable_outgoing_tcp": True,
@@ -351,43 +354,72 @@ def fetch_api_hashes(flt: str, max_pages: int = 35, sort: str = "live_seed_asc",
     return out
 
 
-def fetch_priority_queue() -> List[Tuple[str, str]]:
+def fetch_priority_queue(token: str) -> List[Tuple[str, str]]:
     seen: Set[str] = set()
+    seen_healthy_api = False
     queue: List[Tuple[str, str]] = []
     try:
+        req = urllib.request.Request(
+            f"{WORKER_URL}/api/scanner-queue",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "User-Agent": "aa-micro-scanner/5.0",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read())
+
+        dead_pub = list(data.get("dead_pub") or [])
+        frag_pub = list(data.get("frag_pub") or [])
+        dead_emb = list(data.get("dead_emb") or [])
+        frag_emb = list(data.get("frag_emb") or [])
+        audit_healthy = list(data.get("audit_healthy") or [])
+
         # 1. All public (non-embargoed) 0-seeder swarms first
-        dead_pub = fetch_api_hashes("zero_live", max_pages=15, sort="size_desc", extra_qs="&exclude_embargo=1")
         random.shuffle(dead_pub)
         for h in dead_pub:
-            if h not in seen:
-                seen.add(h)
-                queue.append((h, "dead"))
+            hl = h.lower()
+            if hl not in seen:
+                seen.add(hl)
+                queue.append((hl, "dead"))
 
         # 2. All public fragile (1-2 seeder) swarms next
-        frag_pub = fetch_api_hashes("low_live", max_pages=60, sort="live_seed_asc", extra_qs="&exclude_embargo=1")
         for i in range(0, len(frag_pub), 500):
             chunk = frag_pub[i : i + 500]
             random.shuffle(chunk)
             for h in chunk:
-                if h not in seen:
-                    seen.add(h)
-                    queue.append((h, "fragile"))
+                hl = h.lower()
+                if hl not in seen:
+                    seen.add(hl)
+                    queue.append((hl, "fragile"))
 
         # 3. Rotating sample of embargoed 0S swarms (fast audit budget)
-        dead_all = fetch_api_hashes("zero_live", max_pages=40, sort="size_desc")
-        dead_emb = [h for h in dead_all if h not in seen]
         random.shuffle(dead_emb)
         for h in dead_emb[:400]:
-            seen.add(h)
-            queue.append((h, "audit"))
+            hl = h.lower()
+            if hl not in seen:
+                seen.add(hl)
+                queue.append((hl, "audit"))
 
         # 4. Embargoed fragile (1-2 seeder) swarms
-        frag_all = fetch_api_hashes("low_live", max_pages=80, sort="live_seed_asc")
-        frag_emb = [h for h in frag_all if h not in seen]
         random.shuffle(frag_emb)
         for h in frag_emb:
-            seen.add(h)
-            queue.append((h, "fragile"))
+            hl = h.lower()
+            if hl not in seen:
+                seen.add(hl)
+                queue.append((hl, "fragile"))
+
+        # 5. Oldest-scanned healthy (>=3S) audit slice from Worker queue
+        if audit_healthy:
+            seen_healthy_api = True
+            for i in range(0, len(audit_healthy), 500):
+                chunk = audit_healthy[i : i + 500]
+                random.shuffle(chunk)
+                for h in chunk:
+                    hl = h.lower()
+                    if hl not in seen:
+                        seen.add(hl)
+                        queue.append((hl, "audit"))
     except Exception as exc:
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] API queue fetch failed ({exc}), using local DB fallback", flush=True)
         if LOCAL_CATALOG_DB.exists():
@@ -404,7 +436,7 @@ def fetch_priority_queue() -> List[Tuple[str, str]]:
                     queue.append((hl, "fragile"))
             conn.close()
 
-    if LOCAL_CATALOG_DB.exists():
+    if LOCAL_CATALOG_DB.exists() and not seen_healthy_api:
         try:
             conn = sqlite3.connect(LOCAL_CATALOG_DB)
             rows = conn.execute("SELECT btih FROM torrents WHERE obsolete = 0 AND live_seeders >= 3").fetchall()
@@ -499,7 +531,7 @@ def main():
     last_state_save = time.monotonic()
     while running:
         try:
-            queue = fetch_priority_queue()
+            queue = fetch_priority_queue(token)
             n_dead = sum(1 for _, t in queue if t == "dead")
             n_frag = sum(1 for _, t in queue if t == "fragile")
             n_aud = sum(1 for _, t in queue if t == "audit")
