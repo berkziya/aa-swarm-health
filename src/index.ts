@@ -788,7 +788,7 @@ async function handleScannerQueue(request: Request, env: Env): Promise<Response>
       `SELECT btih
        FROM torrents
        WHERE live_scraped_at IS NOT NULL AND COALESCE(live_seeders, 0) >= 3
-       ORDER BY COALESCE(micro_checked_at, '') ASC, data_size DESC
+       ORDER BY COALESCE(dht_checked_at, '') ASC, data_size DESC
        LIMIT 2500`
     ),
   ]);

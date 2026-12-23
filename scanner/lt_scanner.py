@@ -3,7 +3,9 @@
 Zero-disk, read-only libtorrent micro-health observer.
 - Uses uTP, MSE/PE, IPv6, UPnP/NAT-PMP, BEP 55 holepunching, DHT, PEX, and BEP 9 ut_metadata.
 - Never downloads or uploads payloads (upload_mode + piece priority 0 + /tmp save path).
-- Pure DHT + PEX (no tracker announces) with configurable connection caps.
+- Pure DHT + PEX (no tracker or DHT announces) with configurable connection caps.
+- Paces its own DHT get_peers lookups: libtorrent's automatic announces start only
+  ~1 lookup per 4s, so most torrents would time out before being looked up.
 """
 
 import json
@@ -37,6 +39,11 @@ MAX_GLOBAL_CONNECTIONS = int(os.environ.get("MAX_GLOBAL_CONNECTIONS", "64"))
 MAX_CONN_PER_TORRENT = int(os.environ.get("MAX_CONN_PER_TORRENT", "12"))
 CONNECTION_SPEED = int(os.environ.get("CONNECTION_SPEED", "10"))
 BATCH_PUSH_SIZE = int(os.environ.get("BATCH_PUSH_SIZE", "60"))
+LOOKUPS_PER_SEC = float(os.environ.get("LOOKUPS_PER_SEC", "5"))  # Also paces torrent admission
+LOOKUP_RETRY_AFTER = 9.0  # Second lookup if nothing connected yet
+MAX_FED_PEERS = 100  # Peers handed to libtorrent per torrent
+SAMPLE_INTERVAL = 1.5
+UPLOAD_RATE_LIMIT = int(os.environ.get("UPLOAD_RATE_LIMIT", str(256 * 1024)))
 CYCLE_PAUSE_SEC = int(os.environ.get("CYCLE_PAUSE_SEC", "60"))
 ENABLE_UPNP = os.environ.get("ENABLE_UPNP", "1") == "1"
 DHT_UPLOAD_RATE_LIMIT = int(os.environ.get("DHT_UPLOAD_RATE_LIMIT", str(64 * 1024)))
@@ -48,6 +55,8 @@ TIER_BUDGETS = {
     "audit": (22.0, 12.0),    # 3+ seeder audit slice
 }
 MIN_DWELL_EARLY_EXIT = 6.0
+# Claims to hold 100% of every torrent it is asked about; not counted and then blocked
+FAKE_SEED_CLIENTS = ("Transmission 2.2.1",)
 
 running = True
 
@@ -170,6 +179,9 @@ def create_session() -> lt.session:
         "prefer_rc4": False,
         "connections_limit": MAX_GLOBAL_CONNECTIONS,
         "connection_speed": CONNECTION_SPEED,
+        # Default True hangs up on seeds as soon as metadata arrives (we want no pieces),
+        # so they would vanish from piece_availability() before being counted.
+        "close_redundant_connections": False,
         "allow_multiple_connections_per_ip": False,
         "dht_bootstrap_nodes": (
             "router.bittorrent.com:6881,"
@@ -181,8 +193,10 @@ def create_session() -> lt.session:
         "active_seeds": -1,
         "active_limit": CONCURRENT_TORRENTS + 4,
         "download_rate_limit": 0,
-        "upload_rate_limit": 16 * 1024,  # 16 KB/s tiny cap (metadata only)
-        "alert_mask": lt.alert.category_t.error_notification,
+        "upload_rate_limit": UPLOAD_RATE_LIMIT,  # Protocol messages only: there is never any payload to upload
+        "rate_limit_ip_overhead": False,
+        "alert_mask": lt.alert.category_t.error_notification | lt.alert.category_t.dht_operation_notification,
+        "alert_queue_size": 10000,
     }
     ses = lt.session(settings)
     if DHT_STATE_FILE.exists():
@@ -221,9 +235,17 @@ class ActiveScan:
     seen_peer_ips: Set[str] = field(default_factory=set)
     utp_peers: int = 0
     enc_peers: int = 0
+    lookups: int = 1
+    fed_peers: Set[Any] = field(default_factory=set)
 
 
-def sample_active(scan: ActiveScan) -> Tuple[int, int]:
+def block_ip(ses: lt.session, ip: str) -> None:
+    flt = ses.get_ip_filter()
+    flt.add_rule(ip, ip, 1)
+    ses.set_ip_filter(flt)
+
+
+def sample_active(ses: lt.session, scan: ActiveScan) -> Tuple[int, int]:
     """Updates scan's best observed snapshot; returns (current_list_peers, current_connected)."""
     h = scan.handle
     if not h.is_valid():
@@ -251,10 +273,16 @@ def sample_active(scan: ActiveScan) -> Tuple[int, int]:
     utp_cnt = 0
     enc_cnt = 0
     full_seeders = 0
+    fake_ips: List[str] = []
     bf_max: Optional[int] = None
     for p in peers:
         flags = p.flags
         if (flags & p.connecting) or (flags & p.handshake):
+            continue
+        is_full = bool(flags & p.seed) or p.progress >= 1.0
+        if p.client.decode("utf-8", "replace").startswith(FAKE_SEED_CLIENTS):
+            if is_full:
+                fake_ips.append(p.ip[0])
             continue
         connected.append(p)
         scan.seen_peer_ips.add(f"{p.ip[0]}:{p.ip[1]}")
@@ -264,9 +292,11 @@ def sample_active(scan: ActiveScan) -> Tuple[int, int]:
             hasattr(p, "plaintext_encrypted") and (flags & p.plaintext_encrypted)
         ):
             enc_cnt += 1
-        if (flags & p.seed) or p.progress >= 1.0:
+        if is_full:
             full_seeders += 1
             pct = 100
+        elif not s.has_metadata:
+            continue  # Bitfield can't be read yet: unknown, not 0%
         else:
             pct = min(99, max(0, int(round(float(p.progress) * 100.0))))
         bf_max = pct if bf_max is None else max(bf_max, pct)
@@ -281,6 +311,8 @@ def sample_active(scan: ActiveScan) -> Tuple[int, int]:
     if n_conn >= scan.best_peers and n_conn > 0:
         avail = h.piece_availability() if s.has_metadata else []
         if avail and len(avail) > 0:
+            if fake_ips:
+                avail = [max(0, c - len(fake_ips)) for c in avail]
             n_p = len(avail)
             ge3 = sum(1 for c in avail if c >= 3)
             ge1 = sum(1 for c in avail if c >= 1)
@@ -294,17 +326,29 @@ def sample_active(scan: ActiveScan) -> Tuple[int, int]:
             scan.best_ge1_pct = 100
             scan.best_ge3_pct = 100 if full_seeders >= 3 else 0
             scan.best_min_copies = full_seeders
-        elif scan.best_counts is None:
-            scan.best_peers = n_conn
-            if bf_max is not None:
-                scan.best_ge1_pct = bf_max
-                scan.best_ge3_pct = 0
-                scan.best_min_copies = 1 if bf_max == 100 else 0
+
+    for ip in fake_ips:
+        block_ip(ses, ip)
 
     return int(s.list_peers or 0), n_conn
 
 
 def finalize_scan(scan: ActiveScan) -> Dict[str, Any]:
+    # Peers seen holding everything are a floor for every piece, even if they left early
+    floor = scan.best_full_seeders
+    if floor > 0:
+        scan.best_peers = max(scan.best_peers, floor)
+        if scan.best_counts is not None:
+            scan.best_counts = [max(c, floor) for c in scan.best_counts]
+            ge3 = sum(1 for c in scan.best_counts if c >= 3)
+            n_p = len(scan.best_counts)
+            scan.best_ge3_pct = 100 if ge3 == n_p else min(99, int(round(ge3 * 100.0 / n_p)))
+            scan.best_min_copies = min(scan.best_counts)
+        else:
+            scan.best_ge3_pct = 100 if floor >= 3 else 0
+            scan.best_min_copies = floor
+        scan.best_ge1_pct = 100
+
     books_ge3 = books_ge1 = books_broken = None
     if scan.layout is not None and scan.best_peers > 0:
         if scan.best_counts is not None:
@@ -375,51 +419,31 @@ def fetch_priority_queue(token: str) -> List[Tuple[str, str]]:
         frag_emb = list(data.get("frag_emb") or [])
         audit_healthy = list(data.get("audit_healthy") or [])
 
-        # 1. All public (non-embargoed) 0-seeder swarms first
-        random.shuffle(dead_pub)
-        for h in dead_pub:
+        # All 0-seeder swarms, embargoed or not
+        for h in dead_pub + dead_emb:
             hl = h.lower()
             if hl not in seen:
                 seen.add(hl)
                 queue.append((hl, "dead"))
 
-        # 2. All public fragile (1-2 seeder) swarms next
-        for i in range(0, len(frag_pub), 500):
-            chunk = frag_pub[i : i + 500]
-            random.shuffle(chunk)
-            for h in chunk:
-                hl = h.lower()
-                if hl not in seen:
-                    seen.add(hl)
-                    queue.append((hl, "fragile"))
-
-        # 3. Rotating sample of embargoed 0S swarms (fast audit budget)
-        random.shuffle(dead_emb)
-        for h in dead_emb[:400]:
-            hl = h.lower()
-            if hl not in seen:
-                seen.add(hl)
-                queue.append((hl, "audit"))
-
-        # 4. Embargoed fragile (1-2 seeder) swarms
-        random.shuffle(frag_emb)
-        for h in frag_emb:
+        # All fragile (1-2 seeder) swarms
+        for h in frag_pub + frag_emb:
             hl = h.lower()
             if hl not in seen:
                 seen.add(hl)
                 queue.append((hl, "fragile"))
 
-        # 5. Oldest-scanned healthy (>=3S) audit slice from Worker queue
+        # Least recently attempted healthy (>=3S) swarms
         if audit_healthy:
             seen_healthy_api = True
-            for i in range(0, len(audit_healthy), 500):
-                chunk = audit_healthy[i : i + 500]
-                random.shuffle(chunk)
-                for h in chunk:
-                    hl = h.lower()
-                    if hl not in seen:
-                        seen.add(hl)
-                        queue.append((hl, "audit"))
+            for h in audit_healthy:
+                hl = h.lower()
+                if hl not in seen:
+                    seen.add(hl)
+                    queue.append((hl, "audit"))
+
+        # Mix tiers so every swarm gets the same freshness, even if a cycle is cut short
+        random.shuffle(queue)
     except Exception as exc:
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] API queue fetch failed ({exc}), using local DB fallback", flush=True)
         if LOCAL_CATALOG_DB.exists():
@@ -490,6 +514,7 @@ def add_magnet(ses: lt.session, btih: str, tier: str) -> ActiveScan:
     params.flags = (
         lt.torrent_flags.upload_mode
         | lt.torrent_flags.update_subscribe
+        | lt.torrent_flags.disable_dht  # no announces; see dht_lookup()
     )
     params.flags &= ~lt.torrent_flags.auto_managed
     params.flags &= ~lt.torrent_flags.paused
@@ -503,6 +528,30 @@ def add_magnet(ses: lt.session, btih: str, tier: str) -> ActiveScan:
         added_at=time.monotonic(),
         layout=get_cached_layout(btih),
     )
+
+
+def dht_lookup(ses: lt.session, btih: str) -> None:
+    ses.dht_get_peers(lt.sha1_hash(bytes.fromhex(btih)))
+
+
+def pump_dht_replies(ses: lt.session, active: Dict[str, ActiveScan]) -> None:
+    """Feeds get_peers replies to their torrents (and drains the alert queue)."""
+    for a in ses.pop_alerts():
+        if not isinstance(a, lt.dht_get_peers_reply_alert):
+            continue
+        scan = active.get(str(a.info_hash).lower())
+        if scan is None:
+            continue
+        for ep in a.peers():
+            if len(scan.fed_peers) >= MAX_FED_PEERS:
+                break
+            if ep in scan.fed_peers:
+                continue
+            scan.fed_peers.add(ep)
+            try:
+                scan.handle.connect_peer(ep)
+            except Exception:
+                pass
 
 
 def main():
@@ -544,24 +593,42 @@ def main():
             q_idx = 0
             active: Dict[str, ActiveScan] = {}
             batch: List[Dict[str, Any]] = []
+            tokens, last_tick, last_sample = 0.0, time.monotonic(), 0.0
 
             while running and (q_idx < len(queue) or active):
-                # Drain alert queue so memory never grows
-                ses.pop_alerts()
+                pump_dht_replies(ses, active)
+
+                now = time.monotonic()
+                tokens = min(LOOKUPS_PER_SEC * 2, tokens + (now - last_tick) * LOOKUPS_PER_SEC)
+                last_tick = now
+
+                # Retry lookups for swarms with no connection yet
+                for btih, scan in active.items():
+                    if tokens < 1:
+                        break
+                    if scan.lookups == 1 and scan.best_peers == 0 and now - scan.added_at >= LOOKUP_RETRY_AFTER:
+                        dht_lookup(ses, btih)
+                        scan.lookups = 2
+                        tokens -= 1
 
                 # Fill open slots
-                while running and len(active) < CONCURRENT_TORRENTS and q_idx < len(queue):
+                while running and tokens >= 1 and len(active) < CONCURRENT_TORRENTS and q_idx < len(queue):
                     btih, tier = queue[q_idx]
                     q_idx += 1
                     try:
                         active[btih] = add_magnet(ses, btih, tier)
+                        dht_lookup(ses, btih)
+                        tokens -= 1
                     except Exception:
                         pass
 
-                now = time.monotonic()
+                if now - last_sample < SAMPLE_INTERVAL:
+                    time.sleep(0.25)
+                    continue
+                last_sample = now
                 done_keys: List[str] = []
                 for btih, scan in active.items():
-                    list_p, conn_p = sample_active(scan)
+                    list_p, conn_p = sample_active(ses, scan)
                     age = now - scan.added_at
                     max_dwell, empty_skip = TIER_BUDGETS[scan.tier]
                     early_safe = (
@@ -592,7 +659,7 @@ def main():
                     save_dht_state(ses)
                     last_state_save = now
 
-                time.sleep(1.5)
+                time.sleep(0.25)
 
             if batch:
                 try:
