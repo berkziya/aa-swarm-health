@@ -25,9 +25,9 @@ import libtorrent as lt
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-WORKER_URL = os.environ.get("WORKER_URL", "").rstrip("/")
+WORKER_URL = os.environ.get("WORKER_URL", "http://127.0.0.1:8080").rstrip("/")
 BASE_DIR = Path(__file__).resolve().parent
-TOKEN_PATH = BASE_DIR / ".ingest_token"
+TOKEN_PATH = Path(os.environ.get("AA_TOKEN_PATH") or BASE_DIR.parent / ".ingest_token")
 META_CACHE_DB = BASE_DIR / "metadata_cache.db"
 LOCAL_CATALOG_DB = BASE_DIR / "torrents.db"
 DUMMY_SAVE_DIR = Path("/tmp/aa-lt-null")
@@ -380,24 +380,6 @@ def finalize_scan(scan: ActiveScan) -> Dict[str, Any]:
     }
 
 
-def fetch_api_hashes(flt: str, max_pages: int = 35, sort: str = "live_seed_asc", extra_qs: str = "") -> List[str]:
-    out: List[str] = []
-    for page in range(1, max_pages + 1):
-        url = f"{WORKER_URL}/api/torrents?filter={flt}&sort={sort}&limit=100&page={page}{extra_qs}"
-        req = urllib.request.Request(url, headers={"User-Agent": "aa-micro-scanner/5.0"})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            data = json.loads(r.read())
-        items = data.get("items") or []
-        if not items:
-            break
-        for it in items:
-            out.append(it["btih"].lower())
-        if len(items) < 100:
-            break
-        time.sleep(0.1)
-    return out
-
-
 def fetch_priority_queue(token: str) -> List[Tuple[str, str]]:
     seen: Set[str] = set()
     seen_healthy_api = False
@@ -555,14 +537,12 @@ def pump_dht_replies(ses: lt.session, active: Dict[str, ActiveScan]) -> None:
 
 
 def main():
-    if not WORKER_URL:
-        raise SystemExit("Set WORKER_URL (e.g. export WORKER_URL=https://your-worker.example.com) before running.")
     init_meta_cache()
     token = os.environ.get("INGEST_TOKEN", "").strip() or (
         TOKEN_PATH.read_text(encoding="utf-8").strip() if TOKEN_PATH.exists() else ""
     )
     if not token:
-        raise SystemExit("Set INGEST_TOKEN env var or create a .ingest_token file alongside lt_scanner.py.")
+        raise SystemExit("Set INGEST_TOKEN env var or create .ingest_token in the repo root.")
     ses = create_session()
     print(
         f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Starting libtorrent Micro-Health Scanner v5.0 "

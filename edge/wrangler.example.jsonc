@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aa-swarm-health",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "../public", "binding": "ASSETS" },
+  "workers_dev": false,
+  // Page and /fallback/* go to this Worker. Add a separate route for swarm.example.com/api*
+  // with no Worker, so API calls go straight to your server.
+  "routes": [{ "pattern": "swarm.example.com/*", "zone_name": "example.com" }],
+  "kv_namespaces": [{ "binding": "SNAPSHOTS", "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID" }]
+}

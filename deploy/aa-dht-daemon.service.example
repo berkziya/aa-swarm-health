@@ -7,8 +7,8 @@ Wants=network-online.target
 Type=simple
 User=YOUR_LINUX_USER
 WorkingDirectory=/home/YOUR_LINUX_USER/aa-swarm-health/scanner
-Environment=WORKER_URL=https://your-worker.example.com
-# Either set INGEST_TOKEN here or place it in .ingest_token (chmod 600)
+Environment=WORKER_URL=http://127.0.0.1:8080
+# Either set INGEST_TOKEN here or place it in .ingest_token in the repo root (chmod 600)
 # Environment=INGEST_TOKEN=replace-me
 Environment=CONCURRENT_TORRENTS=16
 Environment=MAX_GLOBAL_CONNECTIONS=64

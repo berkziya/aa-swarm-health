@@ -1,4 +1,4 @@
--- Consolidated Cloudflare D1 schema for aa-swarm-health
+-- SQLite schema for aa-swarm-health. server.py applies it at startup.
 -- Strictly read-only swarm telemetry: stores infohashes (BTIH) and availability metrics only.
 
 CREATE TABLE IF NOT EXISTS torrents (
@@ -8,14 +8,7 @@ CREATE TABLE IF NOT EXISTS torrents (
     group_name TEXT NOT NULL,
     data_size INTEGER NOT NULL DEFAULT 0,
     num_files INTEGER NOT NULL DEFAULT 0,
-    aa_seeding INTEGER NOT NULL DEFAULT 0,
     embargo INTEGER NOT NULL DEFAULT 0,
-
-    -- Historical baseline snapshot (e.g. Dec 9, 2026)
-    baseline_seeders INTEGER NOT NULL DEFAULT 0,
-    baseline_leechers INTEGER NOT NULL DEFAULT 0,
-    baseline_completed INTEGER NOT NULL DEFAULT 0,
-    baseline_scraped_at TEXT NOT NULL DEFAULT '',
 
     -- Live tracker scrape telemetry (OpenTrackr batched HTTP scrape)
     live_seeders INTEGER,
@@ -100,4 +93,20 @@ CREATE TABLE IF NOT EXISTS hourly_health (
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+
+-- Best peer reading per torrent per day
+CREATE TABLE IF NOT EXISTS scan_day (
+    day TEXT NOT NULL, btih TEXT NOT NULL, seeders INTEGER, leechers INTEGER,
+    tries INTEGER NOT NULL, reads INTEGER NOT NULL, sampled INTEGER, max_pct INTEGER,
+    ge1 INTEGER, ge3 INTEGER, min_copies INTEGER, files_ok INTEGER, files_missing INTEGER,
+    PRIMARY KEY (day, btih)
+) WITHOUT ROWID;
+
+-- Progress of the current 0-seeder sweep, then one summary row per finished sweep
+CREATE TABLE IF NOT EXISTS sweep_now (btih TEXT PRIMARY KEY, ge1 INTEGER) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS scan_sweeps (
+    finished_at TEXT PRIMARY KEY, started_at TEXT NOT NULL,
+    torrents INTEGER, measured INTEGER, nothing_seen INTEGER, seen_pct REAL,
+    pub_torrents INTEGER, pub_measured INTEGER, pub_nothing_seen INTEGER, pub_seen_pct REAL
 );

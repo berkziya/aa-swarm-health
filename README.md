@@ -1,51 +1,73 @@
 # aa-swarm-health
 
-Read-only BitTorrent swarm availability monitor built on Cloudflare Workers, D1, and an optional zero-disk `libtorrent` observer.
+Read-only availability monitor for Anna's Archive torrents: how much still has a full copy online, and what survives where none does.
 
 - **Live:** [aa.berk.tr](https://aa.berk.tr) · [API](https://aa.berk.tr/api) · [llms.txt](https://aa.berk.tr/llms.txt)
-- **Read-only:** No files, `.torrent` payloads, magnet links, or catalogs are hosted or included.
+- **Read-only:** no files, `.torrent` payloads, magnet links or catalogs are hosted or included.
 
-## Components
+## How it works
 
-- **Worker (`src/index.ts`):** Runs 1 batched 60-hash HTTP `/scrape` per minute against OpenTrackr (~7h full sweep), records 15-minute & daily D1 snapshots, and serves the edge-cached CORS API + static dashboard (`public/`).
-- **Observer (`scanner/lt_scanner.py`):** Optional zero-disk `libtorrent` daemon (`upload_mode=True`, piece priority `0`, `/tmp` save path). Uses DHT + PEX only (no tracker announces) to read peer bitfields and BEP 9 file layouts. Files on 0-seeder swarms are only marked missing when `≥3` peers are sampled.
+| Part | Job |
+|---|---|
+| `server/` | API, dashboard and tracker scraper. Python standard library and SQLite. |
+| `scanner/` | Optional `libtorrent` observer. Asks peers which pieces they hold; never downloads or uploads file contents. |
+| `public/` | The dashboard. |
+| `edge/` | Optional Cloudflare Worker: serves the page, and the last saved data if the server is down. |
+
+Two measurements, kept separate:
+
+- **Tracker counts:** one request a minute to OpenTrackr, 60 torrents each. They cover every torrent but can't be verified.
+- **Peer scans:** pieces actually seen, through DHT and PEX only. These are minimums, since a scan never reaches every peer.
+
+The server keeps 15-minute and daily totals, the best scan per torrent per day, and one summary per full sweep of the torrents with no full copy.
+
+## Setup
+
+Needs Python 3.10+ and your own catalog: a JSON array of `{ btih, display_name, group_name, data_size, num_files, embargo }`.
+
+```bash
+python3 server/import_catalog.py torrents.json
+(umask 077 && openssl rand -hex 24 > .ingest_token)
+python3 server/server.py    # http://127.0.0.1:8080
+```
+
+Then the scanner, on the same machine:
+
+```bash
+sudo apt install python3-libtorrent
+python3 scanner/lt_scanner.py
+```
+
+`systemd` templates are in `deploy/`. Run only one server per catalog, to stay within one tracker request a minute.
+
+| Variable | Default | |
+|---|---|---|
+| `AA_LISTEN_HOST`, `AA_LISTEN_PORT` | `127.0.0.1`, `8080` | Put a reverse proxy or tunnel in front |
+| `AA_CANONICAL_HOST` | `localhost` | Public host name |
+| `AA_DB_PATH`, `AA_TOKEN_PATH` | `server/health.db`, `.ingest_token` | |
+| `AA_SCANS_VALID_FROM` | | Ignore scans before this UTC time |
+| `AA_SNAPSHOT_URL` | | `https://<host>/fallback/snapshot`, if you use `edge/` |
+
+### Optional edge layer
+
+```bash
+cd edge && pnpm install && cp wrangler.example.jsonc wrangler.jsonc
+pnpm exec wrangler kv namespace create SNAPSHOTS    # paste the id into wrangler.jsonc
+pnpm exec wrangler secret put INGEST_TOKEN < ../.ingest_token
+pnpm run deploy
+```
 
 ## API
 
 | Endpoint | Cache | Notes |
 |---|---:|---|
-| `GET /api` | 1h | Endpoint index |
-| `GET /api/overview` | 2m | Archive totals, live seeders/leechers, seeder buckets, monoliths, 0S micro-health, 24h snapshots |
-| `GET /api/groups` | 2m | Per-collection summary (`?exclude_embargo=1`) |
-| `GET /api/history` | 5m | 15m & daily snapshots (`?range=24h\|7d\|30d\|all`, `?format=json\|json.gz`, `?exclude_embargo=1`) |
-| `GET /api/torrents` | 3m | Paginated explorer (`q`, `group`, `filter`, `sort`, `page`, `limit=10..100`, `exclude_embargo=1`) |
-| `GET /api/torrent/{btih}` | 2m | Single infohash telemetry |
+| `GET /api/overview` | 2m | Totals, scan results, tracker-vs-scan checks |
+| `GET /api/groups` | 2m | Per collection |
+| `GET /api/history` | 5m | `range=24h\|7d\|30d\|all`, `format=json\|json.gz` |
+| `GET /api/torrents` | 3m | `q`, `group`, `filter`, `sort`, `page`, `limit=10..100` |
+| `GET /api/torrent/{btih}` | 2m | One torrent |
 
-## Setup
-
-Supply a JSON catalog array (`[{ btih, display_name, group_name, data_size, num_files, ... }]`).
-
-```bash
-pnpm install
-cp wrangler.example.jsonc wrangler.jsonc
-pnpm exec wrangler d1 create aa-torrent-health   # paste database_id into wrangler.jsonc
-pnpm run db:init:remote
-python3 scripts/import_catalog.py catalog.json --out seed.sql
-pnpm exec wrangler d1 execute aa-torrent-health --remote --file=seed.sql
-pnpm run deploy
-```
-
-### Optional observer
-
-```bash
-openssl rand -hex 24 > .ingest_token && chmod 600 .ingest_token
-cat .ingest_token | pnpm exec wrangler secret put INGEST_TOKEN
-
-sudo apt install python3-libtorrent
-WORKER_URL="https://your-worker.example.com" INGEST_TOKEN="$(cat .ingest_token)" python3 scanner/lt_scanner.py
-```
-
-A `systemd` unit template is in `scanner/aa-dht-daemon.service.example`.
+Add `exclude_embargo=1` to leave out embargoed torrents.
 
 ## License
 

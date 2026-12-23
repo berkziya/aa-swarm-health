@@ -1,0 +1,17 @@
+{
+  "name": "aa-swarm-health-edge",
+  "version": "2.0.0",
+  "description": "Optional Cloudflare layer: static page and an outage copy of the data",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild", "workerd"]
+  }
+}

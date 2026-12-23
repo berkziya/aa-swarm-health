@@ -7,10 +7,10 @@
 All endpoints are public, read-only, CORS-enabled (`Access-Control-Allow-Origin: *`), and edge-cached. Prefer these JSON endpoints over scraping HTML:
 
 - [API Index](https://aa.berk.tr/api): Self-documenting JSON index of all endpoints and parameters.
-- [Archive Overview](https://aa.berk.tr/api/overview): Archive-wide survival totals (bytes, files, torrents, live seeders/leechers), seeder distribution buckets, single-file monoliths, 0-seeder dead-swarm micro-health summary, and recent history. Pass `?exclude_embargo=1` to exclude embargoed torrents.
+- [Archive Overview](https://aa.berk.tr/api/overview): Archive-wide survival totals (bytes, files, torrents, live seeders/leechers), seeder distribution buckets, single-file monoliths, 0-seeder scan results (`scan`), tracker-vs-scan checks, and recent history. Pass `?exclude_embargo=1` to exclude embargoed torrents.
 - [Collections](https://aa.berk.tr/api/groups): Per-collection breakdown (files, bytes, live average seeders, unseeded size & file counts). Supports `?exclude_embargo=1`.
 - [Historical Timeline (JSON)](https://aa.berk.tr/api/history?range=24h): 15-minute macro & micro-health snapshots (`range=24h|7d|30d|all`, optional `exclude_embargo=1`).
-- [Full Historical Archive (Gzipped JSON)](https://aa.berk.tr/api/history?range=all&format=json.gz): Downloadable `.json.gz` containing all daily and 15-minute snapshots.
+- [Full Historical Archive (Gzipped JSON)](https://aa.berk.tr/api/history?range=all&format=json.gz): Downloadable `.json.gz` containing all daily and 15-minute snapshots, plus one result per finished 0-seeder sweep (`sweeps`).
 - [Swarm Explorer](https://aa.berk.tr/api/torrents?limit=50): Paginated torrent telemetry (`q`, `group`, `filter`, `sort`, `page`, `limit=10..100`, `exclude_embargo=1`). Rate-limited to 30 requests / 10s per IP.
 - [Single Infohash Lookup](https://aa.berk.tr/api/torrent/{btih}): Full tracker, DHT, and file-level availability telemetry for a 40-char lowercase hex BTIH.
 

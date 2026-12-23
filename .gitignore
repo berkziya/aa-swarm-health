@@ -11,7 +11,7 @@ wrangler.toml
 *.sqlite
 *.sqlite3
 *.sql
-!schema.sql
+!server/schema.sql
 *.json.gz
 *.dht_state
 .dht_state

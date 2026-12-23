@@ -1,0 +1,19 @@
+[Unit]
+Description=Swarm health API, dashboard and tracker scraper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=YOUR_LINUX_USER
+WorkingDirectory=/home/YOUR_LINUX_USER/aa-swarm-health
+Environment=AA_CANONICAL_HOST=swarm.example.com
+# Optional outage copy, see edge/
+# Environment=AA_SNAPSHOT_URL=https://swarm.example.com/fallback/snapshot
+ExecStart=/usr/bin/python3 -u server/server.py
+Restart=always
+RestartSec=3
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
