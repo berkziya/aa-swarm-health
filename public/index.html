@@ -68,7 +68,7 @@ footer{border-top:1px solid var(--line);padding:32px 0 56px}details{border-botto
       </details>
       <details name="faq">
         <summary>How is this data collected?</summary>
-        <p>Seeder counts come from OpenTrackr: 60 torrents a minute, all 25,386 about every 7 hours. Scans come from a read-only BitTorrent observer that asks connected peers which pieces they hold. It never downloads or uploads file contents. Scan figures use the last 48 hours and are minimums, because unreached peers may hold more. Scan history starts on 23 December 2026, when a counting error was fixed.</p>
+        <p>Seeder counts come from OpenTrackr: 60 torrents a minute, all 25,386 about every 7 hours. Scans come from a read-only BitTorrent observer that asks connected peers which pieces they hold. It never downloads or uploads file contents. Scan figures use the last 48 hours and are minimums, because unreached peers may hold more. Scan history starts on 23 December 2026, when counting errors were fixed. Monitoring bots and nodes that claim implausible full copies are not counted.</p>
       </details>
       <p class="legal">
         <strong>Notice:</strong> This site is an independent, read-only network telemetry dashboard for informational and research purposes. It does not host, store, cache, or distribute any books, media, <code>.torrent</code> files, or magnet links — only aggregated BitTorrent swarm availability statistics gathered from public tracker scrapes and passive, zero-payload bitfield observations. Visitors are solely responsible for complying with applicable laws in their jurisdiction.
@@ -99,7 +99,7 @@ function drawTop(){
   $("sv").textContent=has?least(100*sr):"–";
   $("svs").textContent=has?`of the data, across ${nf(s.dead_measured)} torrents measured. In ${nf(s.dead_nothing_seen)} of them we found nothing.`:"No recent scans.";
   const sw=s.sweep||{},c=pc(sw.tried,sw.torrents);$("pg").style.width=c+"%";
-  $("sure").innerHTML=[["Listed with 3+ seeders",s.healthy_confirmed,s.healthy_measured,"full copy confirmed in "],["Listed with 1–2 seeders",s.fragile_confirmed,s.fragile_measured,"full copy confirmed in "],["Torrents we could read",s.measured,s.tried,""," of those tried"],["People reached per torrent",s.peers_reached,s.peers_listed,""," of the swarm"]].map(x=>`<div><dt>${x[0]}</dt><dd class="num">${x[2]>0?x[3]+p0(Math.min(100,pc(x[1],x[2])))+(x[4]||""):"no recent scans"}</dd></div>`).join("")+`<div><dt>Fake seeders</dt><dd>ignored in scans only</dd></div>`;
+  $("sure").innerHTML=[["Listed with 3+ seeders",s.healthy_confirmed,s.healthy_measured,"full copy confirmed in "],["Listed with 1–2 seeders",s.fragile_confirmed,s.fragile_measured,"full copy confirmed in "],["Torrents we could read",s.measured,s.tried,""," of those tried"],["People reached per torrent",s.peers_reached,s.peers_listed,""," of the swarm"]].map(x=>`<div><dt>${x[0]}</dt><dd class="num">${x[2]>0?x[3]+p0(Math.min(100,pc(x[1],x[2])))+(x[4]||""):"no recent scans"}</dd></div>`).join("")+`<div><dt>Fake seeders and bots</dt><dd>ignored in scans only</dd></div>`;
   drawSweeps()}
 function drawSweeps(){const s=(O.scan||{}).sweep||{},trend=SW.length>1,last=SW.at(-1);
   $("pw").hidden=trend;$("c2").hidden=!trend;

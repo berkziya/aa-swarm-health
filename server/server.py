@@ -101,7 +101,20 @@ def micro_cutoff(hours: float) -> str:
 def ensure_scan_tables(conn: sqlite3.Connection) -> None:
     with DB_WRITE_LOCK:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
-        if conn.execute("SELECT 1 FROM meta WHERE key = 'sweep_started_at'").fetchone():
+        started = conn.execute("SELECT value FROM meta WHERE key = 'sweep_started_at'").fetchone()
+        if started and started["value"] >= MICRO_VALID_FROM:
+            return
+        if started:
+            # The cutoff moved forward: restart the sweep. Earlier "nothing found" readings become unknown.
+            conn.execute("DELETE FROM sweep_now")
+            conn.execute(
+                """UPDATE scan_day SET reads = 0, sampled = NULL, max_pct = NULL, ge1 = NULL, ge3 = NULL,
+                          min_copies = NULL, files_ok = NULL, files_missing = NULL
+                   WHERE day <= ? AND ge1 = 0""",
+                (MICRO_VALID_FROM[:10],),
+            )
+            conn.execute("UPDATE meta SET value = ? WHERE key = 'sweep_started_at'", (MICRO_VALID_FROM,))
+            conn.commit()
             return
         # First run: carry over the valid scans already stored on each torrent
         v = MICRO_VALID_FROM
@@ -182,7 +195,8 @@ def load_sweeps(conn: sqlite3.Connection, exclude_embargo: bool) -> List[Dict[st
         for r in conn.execute(
             f"""SELECT finished_at, started_at, {pre}torrents AS torrents, {pre}measured AS measured,
                        {pre}nothing_seen AS nothing_seen, {pre}seen_pct AS seen_pct
-                FROM scan_sweeps ORDER BY finished_at"""
+                FROM scan_sweeps WHERE started_at >= ? ORDER BY finished_at""",
+            (MICRO_VALID_FROM,),
         ).fetchall()
     ]
 
@@ -216,7 +230,7 @@ def compute_scan_data(conn: sqlite3.Connection, exclude_embargo: bool) -> Dict[s
             "window_hours": MICRO_FRESH_HOURS,
             "valid_from": MICRO_VALID_FROM,
             "sweep": {"started_at": started["value"] if started else None, "tried": now["tried"], "torrents": now["torrents"]},
-            "sweeps_finished": conn.execute("SELECT COUNT(*) FROM scan_sweeps").fetchone()[0],
+            "sweeps_finished": conn.execute("SELECT COUNT(*) FROM scan_sweeps WHERE started_at >= ?", (MICRO_VALID_FROM,)).fetchone()[0],
         }
     )
     return d

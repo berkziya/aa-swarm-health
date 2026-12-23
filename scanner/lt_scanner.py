@@ -58,6 +58,13 @@ MIN_DWELL_EARLY_EXIT = 6.0
 # Claims to hold 100% of every torrent it is asked about; not counted and then blocked
 FAKE_SEED_CLIENTS = ("Transmission 2.2.1",)
 
+# Monitoring bots: they sit in many swarms and never hold anything; not counted and then blocked
+BOT_CLIENTS = ("dht-spy", "DS 1.0", "example.com/foo")
+# Behaviour ratings, for nodes whose client name gives nothing away
+BOT_MIN_TORRENTS = 5       # Readable in this many swarms without ever holding a piece
+SUSPECT_MIN_TORRENTS = 5   # Claims full copies of this many swarms where the tracker lists no seeder
+RATING_TTL_SEC = 24 * 3600
+
 running = True
 
 
@@ -217,6 +224,70 @@ def save_dht_state(ses: lt.session) -> None:
 
 
 @dataclass
+class Node:
+    client: str = ""
+    seen_at: float = 0.0
+    held: bool = False
+    empty_in: Set[str] = field(default_factory=set)
+    full_in: Set[str] = field(default_factory=set)
+    full_unlisted: Set[str] = field(default_factory=set)  # full_in, where the tracker lists 0 seeders
+
+
+class NodeBook:
+    """Rates nodes by behaviour across swarms. Addresses stay in memory and are never logged or sent."""
+
+    def __init__(self) -> None:
+        self.nodes: Dict[str, Node] = {}
+
+    def note(self, ip: str, client: str, btih: str, tier: str, progress: Optional[float], full: bool) -> str:
+        """progress is None while the node's pieces can't be read. Returns "ok", "bot" or "suspect"."""
+        n = self.nodes.get(ip)
+        if n is None:
+            n = self.nodes[ip] = Node()
+        n.client = client or n.client
+        n.seen_at = time.monotonic()
+        if full:
+            n.held = True
+            n.full_in.add(btih)
+            if tier == "dead":
+                n.full_unlisted.add(btih)
+        elif progress:
+            n.held = True
+        elif progress is not None:
+            n.empty_in.add(btih)
+        return self.rate(n)
+
+    @staticmethod
+    def rate(n: Node) -> str:
+        if n.client.startswith(BOT_CLIENTS):
+            return "bot"
+        # A real seeder that announces itself has most of its torrents listed as seeded
+        if len(n.full_unlisted) >= SUSPECT_MIN_TORRENTS and 2 * len(n.full_unlisted) >= len(n.full_in):
+            return "suspect"
+        if not n.held and len(n.empty_in) >= BOT_MIN_TORRENTS:
+            return "bot"
+        return "ok"
+
+    def expire(self) -> None:
+        cut = time.monotonic() - RATING_TTL_SEC
+        self.nodes = {ip: n for ip, n in self.nodes.items() if n.seen_at >= cut}
+
+    def summary(self) -> str:
+        rated = [(self.rate(n), n) for n in self.nodes.values()]
+        bots = [n for r, n in rated if r == "bot"]
+        suspects = sorted((n for r, n in rated if r == "suspect"), key=lambda n: -len(n.full_unlisted))
+        named = sum(n.client.startswith(BOT_CLIENTS) for n in bots)
+        top = ", ".join(f"{n.client[:24]!r} {len(n.full_unlisted)}/{len(n.full_in)}" for n in suspects[:5])
+        return (
+            f"nodes={len(rated)} bots={len(bots)} ({named} by name) suspects={len(suspects)}"
+            + (f" [client unlisted/claimed: {top}]" if top else "")
+        )
+
+
+NODES = NodeBook()
+
+
+@dataclass
 class ActiveScan:
     btih: str
     tier: str
@@ -237,6 +308,8 @@ class ActiveScan:
     enc_peers: int = 0
     lookups: int = 1
     fed_peers: Set[Any] = field(default_factory=set)
+    bots: Set[str] = field(default_factory=set)
+    suspects: Set[str] = field(default_factory=set)
 
 
 def block_ip(ses: lt.session, ip: str) -> None:
@@ -273,16 +346,31 @@ def sample_active(ses: lt.session, scan: ActiveScan) -> Tuple[int, int]:
     utp_cnt = 0
     enc_cnt = 0
     full_seeders = 0
-    fake_ips: List[str] = []
+    block_ips: List[str] = []
+    fake_full = 0
     bf_max: Optional[int] = None
     for p in peers:
         flags = p.flags
         if (flags & p.connecting) or (flags & p.handshake):
             continue
         is_full = bool(flags & p.seed) or p.progress >= 1.0
-        if p.client.decode("utf-8", "replace").startswith(FAKE_SEED_CLIENTS):
+        ip = p.ip[0]
+        client = p.client.decode("utf-8", "replace")
+        if client.startswith(FAKE_SEED_CLIENTS):
             if is_full:
-                fake_ips.append(p.ip[0])
+                fake_full += 1
+                block_ips.append(ip)
+            continue
+        readable = float(p.progress) if s.has_metadata else None
+        rating = NODES.note(ip, client, scan.btih, scan.tier, readable, is_full)
+        if rating == "bot":
+            scan.bots.add(ip)
+            if client.startswith(BOT_CLIENTS):
+                block_ips.append(ip)
+            continue
+        if rating == "suspect" and is_full:
+            scan.suspects.add(ip)
+            fake_full += 1
             continue
         connected.append(p)
         scan.seen_peer_ips.add(f"{p.ip[0]}:{p.ip[1]}")
@@ -311,8 +399,8 @@ def sample_active(ses: lt.session, scan: ActiveScan) -> Tuple[int, int]:
     if n_conn >= scan.best_peers and n_conn > 0:
         avail = h.piece_availability() if s.has_metadata else []
         if avail and len(avail) > 0:
-            if fake_ips:
-                avail = [max(0, c - len(fake_ips)) for c in avail]
+            if fake_full:
+                avail = [max(0, c - fake_full) for c in avail]
             n_p = len(avail)
             ge3 = sum(1 for c in avail if c >= 3)
             ge1 = sum(1 for c in avail if c >= 1)
@@ -327,7 +415,7 @@ def sample_active(ses: lt.session, scan: ActiveScan) -> Tuple[int, int]:
             scan.best_ge3_pct = 100 if full_seeders >= 3 else 0
             scan.best_min_copies = full_seeders
 
-    for ip in fake_ips:
+    for ip in block_ips:
         block_ip(ses, ip)
 
     return int(s.list_peers or 0), n_conn
@@ -367,6 +455,8 @@ def finalize_scan(scan: ActiveScan) -> Dict[str, Any]:
         "tier": scan.tier,
         "utp": scan.utp_peers,
         "enc": scan.enc_peers,
+        "bots": len(scan.bots),
+        "suspects": len(scan.suspects),
         "dht_peers": dht_peers,
         "bitfield_max_pct": scan.best_bf_max,
         "bitfield_union_pct": scan.best_ge1_pct if scan.best_ge1_pct is not None else scan.best_bf_max,
@@ -459,7 +549,7 @@ def fetch_priority_queue(token: str) -> List[Tuple[str, str]]:
 def push_batch(token: str, batch: List[Dict[str, Any]], dht_nodes: int) -> None:
     if not batch:
         return
-    payload_items = [{k: v for k, v in x.items() if k not in ("tier", "utp", "enc")} for x in batch]
+    payload_items = [{k: v for k, v in x.items() if k not in ("tier", "utp", "enc", "bots", "suspects")} for x in batch]
     req = urllib.request.Request(
         f"{WORKER_URL}/api/ingest-dht",
         data=json.dumps({"items": payload_items}).encode("utf-8"),
@@ -481,10 +571,12 @@ def push_batch(token: str, batch: List[Dict[str, Any]], dht_nodes: int) -> None:
         mapped = sum(1 for x in batch if x.get("books_ge1") is not None)
         tiers = {t: sum(1 for x in batch if x.get("tier") == t) for t in ("dead", "fragile", "audit")}
         t_str = "/".join(f"{k[0].upper()}:{v}" for k, v in tiers.items() if v)
+        bots = sum(x.get("bots") or 0 for x in batch)
+        only_bots = sum(1 for x in batch if x.get("bots") and not x.get("peers_sampled"))
         print(
             f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Pushed {res.get('updated')} [{t_str}] "
             f"sampled={sampled}/{len(batch)} (peers={tot_peers}, >=3p={conf3}, utp={tot_utp}, enc={tot_enc}, "
-            f"dht_p={tot_dht}, mapped={mapped}, dht_nodes={dht_nodes})",
+            f"dht_p={tot_dht}, mapped={mapped}, bots={bots}, only_bots={only_bots}, dht_nodes={dht_nodes})",
             flush=True,
         )
 
@@ -570,6 +662,7 @@ def main():
                 flush=True,
             )
 
+            NODES.expire()
             q_idx = 0
             active: Dict[str, ActiveScan] = {}
             batch: List[Dict[str, Any]] = []
@@ -638,6 +731,7 @@ def main():
                 if now - last_state_save > 600:
                     save_dht_state(ses)
                     last_state_save = now
+                    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Ratings: {NODES.summary()}", flush=True)
 
                 time.sleep(0.25)
 

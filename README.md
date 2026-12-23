@@ -19,6 +19,8 @@ Two measurements, kept separate:
 - **Tracker counts:** one request a minute to OpenTrackr, 60 torrents each. They cover every torrent but can't be verified.
 - **Peer scans:** pieces actually seen, through DHT and PEX only. These are minimums, since a scan never reaches every peer.
 
+The scanner rates nodes by behaviour: monitoring bots (in many swarms, never holding anything) aren't counted as peers, and nodes claiming full copies of many swarms with no listed seeder aren't counted as copies. Ratings live in memory for 24 hours; addresses are never logged or sent.
+
 The server keeps 15-minute and daily totals, the best scan per torrent per day, and one summary per full sweep of the torrents with no full copy.
 
 ## Setup
