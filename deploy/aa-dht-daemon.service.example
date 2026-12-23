@@ -1,5 +1,5 @@
 [Unit]
-Description=Zero-Disk Read-Only BitTorrent Micro-Health Observer
+Description=Read-Only BitTorrent Micro-Health Observer
 After=network-online.target
 Wants=network-online.target
 

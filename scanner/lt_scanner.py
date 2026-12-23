@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-Zero-disk, read-only libtorrent micro-health observer.
+Read-only libtorrent micro-health observer.
 - Uses uTP, MSE/PE, IPv6, UPnP/NAT-PMP, BEP 55 holepunching, DHT, PEX, and BEP 9 ut_metadata.
 - Never downloads or uploads payloads (upload_mode + piece priority 0 + /tmp save path).
+- Saves torrent descriptions locally, so each is fetched once; never passes saved ones on.
 - Pure DHT + PEX (no tracker or DHT announces) with configurable connection caps.
 - Paces its own DHT get_peers lookups: libtorrent's automatic announces start only
   ~1 lookup per 4s, so most torrents would time out before being looked up.
 """
 
+import hashlib
 import json
 import os
 import random
@@ -30,6 +32,8 @@ BASE_DIR = Path(__file__).resolve().parent
 TOKEN_PATH = Path(os.environ.get("AA_TOKEN_PATH") or BASE_DIR.parent / ".ingest_token")
 META_CACHE_DB = BASE_DIR / "metadata_cache.db"
 LOCAL_CATALOG_DB = BASE_DIR / "torrents.db"
+# Torrent descriptions (file list and checksums), fetched once per torrent and never passed on
+INFO_DIR = Path(os.environ.get("AA_INFO_DIR") or BASE_DIR / "descriptions")
 DUMMY_SAVE_DIR = Path("/tmp/aa-lt-null")
 DHT_STATE_FILE = BASE_DIR / ".dht_state"
 
@@ -55,6 +59,7 @@ TIER_BUDGETS = {
     "audit": (22.0, 12.0),    # 3+ seeder audit slice
 }
 MIN_DWELL_EARLY_EXIT = 6.0
+INFO_DELAY_SEC = 12.0
 # Claims to hold 100% of every torrent it is asked about; not counted and then blocked
 FAKE_SEED_CLIENTS = ("Transmission 2.2.1",)
 
@@ -115,6 +120,33 @@ def save_cached_layout(btih: str, piece_length: int, file_lengths: List[int]) ->
     conn.close()
 
 
+def info_path(btih: str) -> Path:
+    return INFO_DIR / btih[:2] / btih
+
+
+def load_info(btih: str) -> Optional[bytes]:
+    path = info_path(btih)
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    if hashlib.sha1(raw).hexdigest() == btih:
+        return raw
+    path.unlink(missing_ok=True)  # Damaged: fetch it again
+    return None
+
+
+def save_info(btih: str, ti: Any) -> None:
+    path = info_path(btih)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(ti.info_section())
+        tmp.replace(path)
+    except OSError as exc:
+        print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Could not save description: {exc}", flush=True)
+
+
 def extract_layout_from_ti(ti: Any) -> Optional[Tuple[int, List[int]]]:
     try:
         piece_len = int(ti.piece_length())
@@ -166,12 +198,15 @@ def compute_book_health(piece_length: int, file_lengths: List[int], counts: List
     return ge3, ge1, broken
 
 
-def create_session() -> lt.session:
+def create_session(fetch: bool = False) -> lt.session:
+    """The main session can't send or request torrent descriptions (no ut_metadata extension).
+    The fetch session can; it only handles torrents whose description isn't saved yet."""
     DUMMY_SAVE_DIR.mkdir(parents=True, exist_ok=True)
+    port = LISTEN_PORT + (1 if fetch else 0)
     settings = {
         "user_agent": "aa-micro-scanner/5.0",
-        "listen_interfaces": f"0.0.0.0:{LISTEN_PORT},[::]:{LISTEN_PORT}",
-        "enable_dht": True,
+        "listen_interfaces": f"0.0.0.0:{port},[::]:{port}",
+        "enable_dht": not fetch,  # The main session looks peers up for both
         "dht_upload_rate_limit": DHT_UPLOAD_RATE_LIMIT,
         "enable_lsd": False,
         "enable_upnp": ENABLE_UPNP,
@@ -205,7 +240,10 @@ def create_session() -> lt.session:
         "alert_mask": lt.alert.category_t.error_notification | lt.alert.category_t.dht_operation_notification,
         "alert_queue_size": 10000,
     }
-    ses = lt.session(settings)
+    if fetch:
+        return lt.session(settings, lt.session_flags_t.add_default_plugins)
+    ses = lt.session(settings, 0)
+    ses.add_extension("ut_pex")
     if DHT_STATE_FILE.exists():
         try:
             raw = DHT_STATE_FILE.read_bytes()
@@ -293,6 +331,10 @@ class ActiveScan:
     tier: str
     handle: Any
     added_at: float
+    ses: Any = None
+    fetching: bool = False
+    info: Optional[bytes] = None      # Saved description, handed to libtorrent after connecting
+    connected_at: Optional[float] = None
     layout: Optional[Tuple[int, List[int]]] = None
     metadata_saved: bool = False
     best_peers: int = 0
@@ -312,13 +354,14 @@ class ActiveScan:
     suspects: Set[str] = field(default_factory=set)
 
 
-def block_ip(ses: lt.session, ip: str) -> None:
-    flt = ses.get_ip_filter()
-    flt.add_rule(ip, ip, 1)
-    ses.set_ip_filter(flt)
+def block_ip(sessions: Tuple[Any, ...], ip: str) -> None:
+    for ses in sessions:
+        flt = ses.get_ip_filter()
+        flt.add_rule(ip, ip, 1)
+        ses.set_ip_filter(flt)
 
 
-def sample_active(ses: lt.session, scan: ActiveScan) -> Tuple[int, int]:
+def sample_active(sessions: Tuple[Any, ...], scan: ActiveScan) -> Tuple[int, int]:
     """Updates scan's best observed snapshot; returns (current_list_peers, current_connected)."""
     h = scan.handle
     if not h.is_valid():
@@ -339,6 +382,8 @@ def sample_active(ses: lt.session, scan: ActiveScan) -> Tuple[int, int]:
             if got is not None:
                 scan.layout = got
                 save_cached_layout(scan.btih, got[0], got[1])
+        if scan.fetching:
+            save_info(scan.btih, ti)
         scan.metadata_saved = True
 
     peers = h.get_peer_info()
@@ -390,6 +435,14 @@ def sample_active(ses: lt.session, scan: ActiveScan) -> Tuple[int, int]:
         bf_max = pct if bf_max is None else max(bf_max, pct)
 
     n_conn = len(connected)
+    # With the description from the start we would connect as "upload only", and seeds hang up on that
+    if scan.info is not None and n_conn > 0:
+        now = time.monotonic()
+        if scan.connected_at is None:
+            scan.connected_at = now
+        if now - scan.connected_at >= INFO_DELAY_SEC or now - scan.added_at >= TIER_BUDGETS[scan.tier][0] - INFO_DELAY_SEC:
+            h.set_metadata(scan.info)
+            scan.info = None
     scan.utp_peers = max(scan.utp_peers, utp_cnt)
     scan.enc_peers = max(scan.enc_peers, enc_cnt)
     scan.best_full_seeders = max(scan.best_full_seeders, full_seeders)
@@ -416,7 +469,7 @@ def sample_active(ses: lt.session, scan: ActiveScan) -> Tuple[int, int]:
             scan.best_min_copies = full_seeders
 
     for ip in block_ips:
-        block_ip(ses, ip)
+        block_ip(sessions, ip)
 
     return int(s.list_peers or 0), n_conn
 
@@ -455,6 +508,7 @@ def finalize_scan(scan: ActiveScan) -> Dict[str, Any]:
         "tier": scan.tier,
         "utp": scan.utp_peers,
         "enc": scan.enc_peers,
+        "fetched": int(scan.fetching and scan.metadata_saved),
         "bots": len(scan.bots),
         "suspects": len(scan.suspects),
         "dht_peers": dht_peers,
@@ -549,7 +603,7 @@ def fetch_priority_queue(token: str) -> List[Tuple[str, str]]:
 def push_batch(token: str, batch: List[Dict[str, Any]], dht_nodes: int) -> None:
     if not batch:
         return
-    payload_items = [{k: v for k, v in x.items() if k not in ("tier", "utp", "enc", "bots", "suspects")} for x in batch]
+    payload_items = [{k: v for k, v in x.items() if k not in ("tier", "utp", "enc", "fetched", "bots", "suspects")} for x in batch]
     req = urllib.request.Request(
         f"{WORKER_URL}/api/ingest-dht",
         data=json.dumps({"items": payload_items}).encode("utf-8"),
@@ -576,13 +630,16 @@ def push_batch(token: str, batch: List[Dict[str, Any]], dht_nodes: int) -> None:
         print(
             f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Pushed {res.get('updated')} [{t_str}] "
             f"sampled={sampled}/{len(batch)} (peers={tot_peers}, >=3p={conf3}, utp={tot_utp}, enc={tot_enc}, "
-            f"dht_p={tot_dht}, mapped={mapped}, bots={bots}, only_bots={only_bots}, dht_nodes={dht_nodes})",
+            f"dht_p={tot_dht}, mapped={mapped}, fetched={sum(x.get('fetched') or 0 for x in batch)}, bots={bots}, only_bots={only_bots}, dht_nodes={dht_nodes})",
             flush=True,
         )
 
 
-def add_magnet(ses: lt.session, btih: str, tier: str) -> ActiveScan:
-    # Pure DHT + PEX magnet (NO tracker URL — zero load on OpenTrackr)
+def start_scan(ses: lt.session, fetch_ses: lt.session, btih: str, tier: str) -> ActiveScan:
+    # Pure DHT + PEX (NO tracker URL — zero load on OpenTrackr)
+    info = load_info(btih)
+    if info is None:
+        ses = fetch_ses
     params = lt.parse_magnet_uri(f"magnet:?xt=urn:btih:{btih}")
     params.save_path = str(DUMMY_SAVE_DIR)
     params.flags = (
@@ -600,6 +657,9 @@ def add_magnet(ses: lt.session, btih: str, tier: str) -> ActiveScan:
         tier=tier,
         handle=h,
         added_at=time.monotonic(),
+        ses=ses,
+        fetching=info is None,
+        info=info,
         layout=get_cached_layout(btih),
     )
 
@@ -636,10 +696,11 @@ def main():
     if not token:
         raise SystemExit("Set INGEST_TOKEN env var or create .ingest_token in the repo root.")
     ses = create_session()
+    fetch_ses = create_session(fetch=True)
     print(
         f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Starting libtorrent Micro-Health Scanner v5.0 "
         f"(lt={lt.__version__}, slots={CONCURRENT_TORRENTS}, max_conn={MAX_GLOBAL_CONNECTIONS}, "
-        f"uTP+MSE+IPv6+UPnP, port={LISTEN_PORT}, zero-disk)",
+        f"uTP+MSE+IPv6+UPnP, port={LISTEN_PORT}, payload-free)",
         flush=True,
     )
 
@@ -670,6 +731,7 @@ def main():
 
             while running and (q_idx < len(queue) or active):
                 pump_dht_replies(ses, active)
+                fetch_ses.pop_alerts()
 
                 now = time.monotonic()
                 tokens = min(LOOKUPS_PER_SEC * 2, tokens + (now - last_tick) * LOOKUPS_PER_SEC)
@@ -689,7 +751,7 @@ def main():
                     btih, tier = queue[q_idx]
                     q_idx += 1
                     try:
-                        active[btih] = add_magnet(ses, btih, tier)
+                        active[btih] = start_scan(ses, fetch_ses, btih, tier)
                         dht_lookup(ses, btih)
                         tokens -= 1
                     except Exception:
@@ -701,7 +763,7 @@ def main():
                 last_sample = now
                 done_keys: List[str] = []
                 for btih, scan in active.items():
-                    list_p, conn_p = sample_active(ses, scan)
+                    list_p, conn_p = sample_active((ses, fetch_ses), scan)
                     age = now - scan.added_at
                     max_dwell, empty_skip = TIER_BUDGETS[scan.tier]
                     early_safe = (
@@ -717,7 +779,7 @@ def main():
                     scan = active.pop(btih)
                     batch.append(finalize_scan(scan))
                     try:
-                        ses.remove_torrent(scan.handle, lt.session.delete_files)
+                        scan.ses.remove_torrent(scan.handle, lt.session.delete_files)
                     except Exception:
                         pass
 

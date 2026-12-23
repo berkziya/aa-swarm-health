@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS torrents (
     min_seeders INTEGER,
     max_seeders INTEGER,
 
-    -- Passive zero-disk DHT/PEX bitfield & file-level micro-health telemetry
+    -- Passive DHT/PEX bitfield & file-level micro-health telemetry
     dht_peers INTEGER,
     dht_seeders_est INTEGER,
     dht_checked_at TEXT,

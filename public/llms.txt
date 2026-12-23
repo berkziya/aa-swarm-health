@@ -17,4 +17,4 @@ All endpoints are public, read-only, CORS-enabled (`Access-Control-Allow-Origin:
 ## Methodology
 
 - **Macro tracker data:** 60-hash batched HTTP scrapes every minute from OpenTrackr (~7h full 25,386-torrent sweep).
-- **Micro piece/file availability:** 24/7 zero-disk, read-only `libtorrent` observer (uTP, MSE/PE, IPv6, DHT, PEX, BEP 9 metadata) that never downloads or uploads file payloads. Files on 0-seeder swarms are only counted as missing when `>=3` peers are sampled.
+- **Micro piece/file availability:** 24/7 read-only `libtorrent` observer (uTP, MSE/PE, IPv6, DHT, PEX, BEP 9 metadata) that never downloads or uploads file payloads. Files on 0-seeder swarms are only counted as missing when `>=3` peers are sampled.

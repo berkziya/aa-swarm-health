@@ -47,6 +47,7 @@ python3 scanner/lt_scanner.py
 | `AA_LISTEN_HOST`, `AA_LISTEN_PORT` | `127.0.0.1`, `8080` | Put a reverse proxy or tunnel in front |
 | `AA_CANONICAL_HOST` | `localhost` | Public host name |
 | `AA_DB_PATH`, `AA_TOKEN_PATH` | `server/health.db`, `.ingest_token` | |
+| `AA_INFO_DIR` | `scanner/descriptions` | Saved torrent descriptions, so each is fetched from peers once (about 750 KB per torrent) |
 | `AA_SCANS_VALID_FROM` | | Ignore scans before this UTC time |
 | `AA_SNAPSHOT_URL` | | `https://<host>/fallback/snapshot`, if you use `edge/` |
 

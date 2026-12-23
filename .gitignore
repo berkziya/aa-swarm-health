@@ -16,6 +16,9 @@ wrangler.toml
 *.dht_state
 .dht_state
 
+# Saved torrent descriptions (scanner cache)
+descriptions/
+
 # Dependencies, build artifacts, and logs
 node_modules/
 .wrangler/
