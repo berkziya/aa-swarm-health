@@ -20,7 +20,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("AA_DB_PATH") or BASE_DIR / "health.db")
@@ -44,7 +44,9 @@ MICRO_FRESH_HOURS = 48  # Older peer scans are left out of the overview totals
 MICRO_VALID_FROM = os.environ.get("AA_SCANS_VALID_FROM", "")
 COUNTED_SEEDERS = """counted_seeders INTEGER GENERATED ALWAYS AS
     (CASE WHEN live_seeders IS NULL THEN NULL WHEN proven_at IS NULL THEN 0 ELSE live_seeders END) VIRTUAL"""
-SWEEP_DONE_SHARE = 0.98  # Torrents change tier mid-sweep, so 100% may never line up
+SWEEP_DONE_SHARE = 0.98
+EMPTY_MIN_READS = 4  # A 0-seeder torrent read this often since yesterday, always empty, needs fewer visits
+EMPTY_TURNS = 4      # Those take turns: one in this many per scanner cycle, longest unvisited first  # Torrents change tier mid-sweep, so 100% may never line up
 MICRO_HISTORY_FIELDS = ("scanned_count", "dead_scanned", "dead_books_ok", "dead_complete_count")
 
 CORS_HEADERS = {
@@ -185,6 +187,21 @@ def log_scan(conn: sqlite3.Connection, day: str, btih: str, seeders: Any, leeche
            ON CONFLICT(btih) DO UPDATE SET ge1 = COALESCE(MAX(ge1, excluded.ge1), ge1, excluded.ge1)""",
         (btih, vals[2]),
     )
+
+
+def resting_empty(conn: sqlite3.Connection) -> Set[str]:
+    """Empty 0-seeder torrents to leave out of the next scanner cycle. A listed seeder or any piece seen ends it."""
+    empty = [
+        r["btih"]
+        for r in conn.execute(
+            """SELECT t.btih FROM torrents t JOIN scan_day s ON s.btih = t.btih AND s.day >= ?
+               WHERE t.live_seeders = 0
+               GROUP BY t.btih HAVING SUM(s.reads) >= ? AND COALESCE(MAX(s.ge1), 0) = 0
+               ORDER BY COALESCE(t.dht_checked_at, ''), t.btih""",
+            (iso_hours_ago(24)[:10], EMPTY_MIN_READS),
+        )
+    ]
+    return set(empty[-(-len(empty) // EMPTY_TURNS):])
 
 
 def sweep_stats(conn: sqlite3.Connection, exclude_embargo: bool) -> sqlite3.Row:
@@ -1045,6 +1062,7 @@ class Handler(BaseHTTPRequestHandler):
                        ORDER BY COALESCE(dht_checked_at, '') ASC, data_size DESC
                        LIMIT 6000"""
                 ).fetchall()
+                resting = resting_empty(conn)
             finally:
                 conn.close()
             dead_pub: List[str] = []
@@ -1052,6 +1070,8 @@ class Handler(BaseHTTPRequestHandler):
             dead_emb: List[str] = []
             frag_emb: List[str] = []
             for r in low_rows:
+                if r["btih"] in resting:
+                    continue
                 h = str(r["btih"]).lower()
                 if r["embargo"] == 0:
                     (dead_pub if r["s"] == 0 else frag_pub).append(h)
@@ -1067,6 +1087,7 @@ class Handler(BaseHTTPRequestHandler):
                     "dead_emb": dead_emb,
                     "frag_emb": frag_emb,
                     "audit_healthy": audit_healthy,
+                    "resting": len(resting),
                 },
                 status=200,
                 cache_sec=0,

@@ -54,6 +54,7 @@ MAX_FED_PEERS = 100  # Peers handed to libtorrent per torrent
 SAMPLE_INTERVAL = 1.5
 UPLOAD_RATE_LIMIT = int(os.environ.get("UPLOAD_RATE_LIMIT", str(256 * 1024)))
 CYCLE_PAUSE_SEC = int(os.environ.get("CYCLE_PAUSE_SEC", "60"))
+CYCLE_MIN_SEC = int(os.environ.get("CYCLE_MIN_SEC", "5400"))  # A shorter cycle rests instead of starting the next early
 ENABLE_UPNP = os.environ.get("ENABLE_UPNP", "1") == "1"
 DHT_UPLOAD_RATE_LIMIT = int(os.environ.get("DHT_UPLOAD_RATE_LIMIT", str(64 * 1024)))
 
@@ -802,6 +803,7 @@ def main():
     last_state_save = time.monotonic()
     watch = DhtWatch()
     while running:
+        started, next_at = time.monotonic(), 0.0
         try:
             queue = fetch_priority_queue(token)
             n_dead = sum(1 for _, t in queue if t == "dead")
@@ -896,12 +898,15 @@ def main():
                 except Exception as exc:
                     print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Push error: {exc}", flush=True)
             save_dht_state(ses)
+            if queue:
+                next_at = started + CYCLE_MIN_SEC
+                rest = max(CYCLE_PAUSE_SEC, next_at - time.monotonic())
+                print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Cycle done, resting {rest / 60:.0f} min", flush=True)
         except Exception as exc:
             print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Error: {exc}", flush=True)
 
-        for _ in range(CYCLE_PAUSE_SEC):
-            if not running:
-                break
+        next_at = max(next_at, time.monotonic() + CYCLE_PAUSE_SEC)
+        while running and time.monotonic() < next_at:
             time.sleep(1)
 
     save_dht_state(ses)

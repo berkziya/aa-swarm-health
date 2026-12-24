@@ -21,6 +21,8 @@ Two measurements, kept separate:
 
 A peer that doesn't even have a torrent's description can't hold any of it, so a swarm where nobody has it is recorded as empty.
 
+Torrents with no listed seeder that keep turning up empty are visited about every 6 hours, everything else with at most 2 seeders about every 90 minutes.
+
 The scanner rates nodes by behaviour: monitoring bots (in many swarms, never holding anything) aren't counted as peers, and nodes claiming full copies of many swarms with no listed seeder aren't counted as copies. Ratings live in memory for 24 hours; addresses are never logged or sent.
 
 The server keeps 15-minute and daily totals, the best scan per torrent per day, and one summary per full sweep of the torrents with no full copy.
