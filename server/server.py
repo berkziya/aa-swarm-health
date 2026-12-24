@@ -837,7 +837,7 @@ API_INDEX_JSON = json.dumps(
                 "path": "/api/groups",
                 "cache_sec": 120,
                 "params": ["exclude_embargo=1 (optional)"],
-                "description": "Per-collection stats (torrent count, bytes, live avg seeders, 0-seeder size & file counts).",
+                "description": "Per-collection stats (torrent count, bytes, torrents by number of full copies, live avg seeders, 0-seeder size & file counts).",
             },
             {
                 "method": "GET",
