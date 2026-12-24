@@ -42,6 +42,8 @@ GENERAL_SLOTS = 44
 MICRO_FRESH_HOURS = 48  # Older peer scans are left out of the overview totals
 # Ignore peer scans older than this, e.g. after fixing a scanner bug
 MICRO_VALID_FROM = os.environ.get("AA_SCANS_VALID_FROM", "")
+COUNTED_SEEDERS = """counted_seeders INTEGER GENERATED ALWAYS AS
+    (CASE WHEN live_seeders IS NULL THEN NULL WHEN proven_at IS NULL THEN 0 ELSE live_seeders END) VIRTUAL"""
 SWEEP_DONE_SHARE = 0.98  # Torrents change tier mid-sweep, so 100% may never line up
 MICRO_HISTORY_FIELDS = ("scanned_count", "dead_scanned", "dead_books_ok", "dead_complete_count")
 
@@ -100,9 +102,35 @@ def micro_cutoff(hours: float) -> str:
 
 # --- Dated scan records: best reading per torrent per day, one summary per finished 0-seeder sweep ---
 
+def add_evidence_columns(conn: sqlite3.Connection) -> None:
+    """A listed seeder counts once there is evidence: a finished download on the tracker, or a full copy in a scan.
+    proven_at keeps the first evidence, because the tracker's own count goes back to 0 when a torrent drops off it."""
+    if any(r["name"] == "counted_seeders" for r in conn.execute("PRAGMA table_xinfo(torrents)")):
+        return
+    now = utc_now_iso()
+    conn.execute("ALTER TABLE torrents ADD COLUMN proven_at TEXT")
+    conn.execute(f"ALTER TABLE torrents ADD COLUMN {COUNTED_SEEDERS}")
+    conn.execute(
+        """UPDATE torrents SET proven_at = ?
+           WHERE live_completed > 0 OR last_completed_increase_at IS NOT NULL
+              OR (micro_checked_at >= ? AND peers_sampled > 0 AND pieces_ge1_pct = 100)
+              OR btih IN (SELECT btih FROM scan_day WHERE day > ? AND ge1 = 100)""",
+        (now, MICRO_VALID_FROM, MICRO_VALID_FROM[:10]),
+    )
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('counting_since', ?)", (now,))
+    conn.commit()
+
+
+def counting_since(conn: sqlite3.Connection) -> Optional[str]:
+    """When unproven seeders stopped counting. Earlier history counted every listed seeder."""
+    row = conn.execute("SELECT value FROM meta WHERE key = 'counting_since'").fetchone()
+    return row["value"] if row else None
+
+
 def ensure_scan_tables(conn: sqlite3.Connection) -> None:
     with DB_WRITE_LOCK:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        add_evidence_columns(conn)
         started = conn.execute("SELECT value FROM meta WHERE key = 'sweep_started_at'").fetchone()
         if started and started["value"] >= MICRO_VALID_FROM:
             return
@@ -167,7 +195,7 @@ def sweep_stats(conn: sqlite3.Connection, exclude_embargo: bool) -> sqlite3.Row:
                    ROUND(SUM(CASE WHEN s.ge1 IS NOT NULL THEN CAST(t.data_size AS REAL) * s.ge1 END)
                          / NULLIF(SUM(CASE WHEN s.ge1 IS NOT NULL THEN t.data_size END), 0), 2) AS seen_pct
             FROM torrents t LEFT JOIN sweep_now s ON s.btih = t.btih
-            WHERE {emb_clause} AND t.live_scraped_at IS NOT NULL AND t.live_seeders = 0"""
+            WHERE {emb_clause} AND t.live_scraped_at IS NOT NULL AND t.counted_seeders = 0"""
     ).fetchone()
 
 
@@ -211,10 +239,10 @@ def compute_scan_data(conn: sqlite3.Connection, exclude_embargo: bool) -> Dict[s
             f"""SELECT SUM(tried) AS tried, SUM(ok) AS measured,
                        SUM(CASE WHEN ok THEN peers_sampled END) AS peers_reached,
                        SUM(CASE WHEN ok THEN live_seeders + live_leechers END) AS peers_listed,
-                       SUM(ok AND live_seeders = 0) AS dead_measured,
-                       SUM(ok AND live_seeders = 0 AND pieces_ge1_pct = 0) AS dead_nothing_seen,
-                       ROUND(SUM(CASE WHEN ok AND live_seeders = 0 THEN CAST(data_size AS REAL) * pieces_ge1_pct END)
-                             / NULLIF(SUM(CASE WHEN ok AND live_seeders = 0 THEN data_size END), 0), 2) AS dead_seen_pct,
+                       SUM(ok AND counted_seeders = 0) AS dead_measured,
+                       SUM(ok AND counted_seeders = 0 AND pieces_ge1_pct = 0) AS dead_nothing_seen,
+                       ROUND(SUM(CASE WHEN ok AND counted_seeders = 0 THEN CAST(data_size AS REAL) * pieces_ge1_pct END)
+                             / NULLIF(SUM(CASE WHEN ok AND counted_seeders = 0 THEN data_size END), 0), 2) AS dead_seen_pct,
                        SUM(ok AND live_seeders BETWEEN 1 AND 2) AS fragile_measured,
                        SUM(ok AND live_seeders BETWEEN 1 AND 2 AND bitfield_max_pct = 100) AS fragile_confirmed,
                        SUM(ok AND live_seeders >= 3) AS healthy_measured,
@@ -343,16 +371,18 @@ def compute_overview_data(conn: sqlite3.Connection, exclude_embargo: bool) -> Di
               SUM(data_size) AS total_bytes,
               SUM(num_files) AS total_files,
               SUM(CASE WHEN live_scraped_at IS NOT NULL THEN 1 ELSE 0 END) AS scraped_count,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders >= 3 THEN 1 ELSE 0 END) AS healthy_count,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders >= 3 THEN data_size ELSE 0 END) AS healthy_bytes,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders >= 3 THEN num_files ELSE 0 END) AS healthy_files,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END) AS fragile_count,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END) AS fragile_bytes,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders BETWEEN 1 AND 2 THEN num_files ELSE 0 END) AS fragile_files,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 THEN 1 ELSE 0 END) AS dead_count,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 THEN data_size ELSE 0 END) AS dead_bytes,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 THEN num_files ELSE 0 END) AS dead_files,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 AND embargo = 1 THEN data_size ELSE 0 END) AS embargo_dead_bytes,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders >= 3 THEN 1 ELSE 0 END) AS healthy_count,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders >= 3 THEN data_size ELSE 0 END) AS healthy_bytes,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders >= 3 THEN num_files ELSE 0 END) AS healthy_files,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END) AS fragile_count,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END) AS fragile_bytes,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders BETWEEN 1 AND 2 THEN num_files ELSE 0 END) AS fragile_files,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders = 0 THEN 1 ELSE 0 END) AS dead_count,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders = 0 THEN data_size ELSE 0 END) AS dead_bytes,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders = 0 THEN num_files ELSE 0 END) AS dead_files,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders = 0 AND embargo = 1 THEN data_size ELSE 0 END) AS embargo_dead_bytes,
+              SUM(CASE WHEN live_seeders > 0 AND counted_seeders = 0 THEN 1 ELSE 0 END) AS unproven_count,
+              SUM(CASE WHEN live_seeders > 0 AND counted_seeders = 0 THEN data_size ELSE 0 END) AS unproven_bytes,
               SUM(CASE WHEN live_scraped_at IS NOT NULL THEN COALESCE(live_seeders, 0) ELSE 0 END) AS total_seeders,
               SUM(CASE WHEN live_scraped_at IS NOT NULL THEN COALESCE(live_leechers, 0) ELSE 0 END) AS total_leechers,
               SUM(CASE WHEN num_files <= 1 THEN 1 ELSE 0 END) AS monolith_count,
@@ -367,11 +397,11 @@ def compute_overview_data(conn: sqlite3.Connection, exclude_embargo: bool) -> Di
         for r in conn.execute(
             f"""SELECT
                   CASE
-                    WHEN live_seeders = 0 THEN '0'
-                    WHEN live_seeders = 1 THEN '1'
-                    WHEN live_seeders = 2 THEN '2'
-                    WHEN live_seeders BETWEEN 3 AND 5 THEN '3-5'
-                    WHEN live_seeders BETWEEN 6 AND 10 THEN '6-10'
+                    WHEN counted_seeders = 0 THEN '0'
+                    WHEN counted_seeders = 1 THEN '1'
+                    WHEN counted_seeders = 2 THEN '2'
+                    WHEN counted_seeders BETWEEN 3 AND 5 THEN '3-5'
+                    WHEN counted_seeders BETWEEN 6 AND 10 THEN '6-10'
                     ELSE '11+'
                   END AS bucket,
                   COUNT(*) AS count,
@@ -389,8 +419,8 @@ def compute_overview_data(conn: sqlite3.Connection, exclude_embargo: bool) -> Di
             f"""SELECT btih, display_name, group_name, data_size, num_files, live_seeders, live_leechers
                 FROM torrents
                 WHERE {emb_clause} AND num_files <= 1 AND data_size >= 268435456000
-                  AND live_scraped_at IS NOT NULL AND live_seeders <= 5
-                ORDER BY live_seeders ASC, data_size DESC
+                  AND live_scraped_at IS NOT NULL AND counted_seeders <= 5
+                ORDER BY counted_seeders ASC, data_size DESC
                 LIMIT 10"""
         ).fetchall()
     ]
@@ -400,27 +430,27 @@ def compute_overview_data(conn: sqlite3.Connection, exclude_embargo: bool) -> Di
               COUNT(*) AS scanned_count,
               SUM(data_size) AS scanned_bytes,
               SUM(peers_sampled) AS total_peers_sampled,
-              SUM(CASE WHEN live_seeders = 0 THEN 1 ELSE 0 END) AS dead_scanned,
-              SUM(CASE WHEN live_seeders = 0 THEN data_size ELSE 0 END) AS dead_scanned_bytes,
-              SUM(CASE WHEN live_seeders = 0 AND (peers_sampled >= 3 OR pieces_ge1_pct = 100) THEN 1 ELSE 0 END) AS dead_confident,
-              SUM(CASE WHEN live_seeders = 0 AND pieces_ge1_pct = 100 THEN 1 ELSE 0 END) AS dead_complete_count,
-              SUM(CASE WHEN live_seeders = 0 AND pieces_ge1_pct BETWEEN 1 AND 99 THEN 1 ELSE 0 END) AS dead_partial_count,
-              SUM(CASE WHEN live_seeders = 0 AND peers_sampled >= 3 AND pieces_ge1_pct = 0 THEN 1 ELSE 0 END) AS dead_zero_count,
-              SUM(CASE WHEN live_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL THEN books_ge1 ELSE 0 END) AS dead_books_ok,
-              SUM(CASE WHEN live_seeders = 0 AND num_files > 1 AND books_broken IS NOT NULL AND peers_sampled >= 3 THEN books_broken ELSE 0 END) AS dead_books_broken,
-              SUM(CASE WHEN live_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL THEN books_ge1 + COALESCE(books_broken, 0) ELSE 0 END) AS dead_books_inspected,
-              SUM(CASE WHEN live_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL THEN 1 ELSE 0 END) AS dead_books_mapped,
-              SUM(CASE WHEN live_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL AND peers_sampled >= 3 THEN 1 ELSE 0 END) AS dead_books_mapped_conf,
+              SUM(CASE WHEN counted_seeders = 0 THEN 1 ELSE 0 END) AS dead_scanned,
+              SUM(CASE WHEN counted_seeders = 0 THEN data_size ELSE 0 END) AS dead_scanned_bytes,
+              SUM(CASE WHEN counted_seeders = 0 AND (peers_sampled >= 3 OR pieces_ge1_pct = 100) THEN 1 ELSE 0 END) AS dead_confident,
+              SUM(CASE WHEN counted_seeders = 0 AND pieces_ge1_pct = 100 THEN 1 ELSE 0 END) AS dead_complete_count,
+              SUM(CASE WHEN counted_seeders = 0 AND pieces_ge1_pct BETWEEN 1 AND 99 THEN 1 ELSE 0 END) AS dead_partial_count,
+              SUM(CASE WHEN counted_seeders = 0 AND peers_sampled >= 3 AND pieces_ge1_pct = 0 THEN 1 ELSE 0 END) AS dead_zero_count,
+              SUM(CASE WHEN counted_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL THEN books_ge1 ELSE 0 END) AS dead_books_ok,
+              SUM(CASE WHEN counted_seeders = 0 AND num_files > 1 AND books_broken IS NOT NULL AND peers_sampled >= 3 THEN books_broken ELSE 0 END) AS dead_books_broken,
+              SUM(CASE WHEN counted_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL THEN books_ge1 + COALESCE(books_broken, 0) ELSE 0 END) AS dead_books_inspected,
+              SUM(CASE WHEN counted_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL THEN 1 ELSE 0 END) AS dead_books_mapped,
+              SUM(CASE WHEN counted_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL AND peers_sampled >= 3 THEN 1 ELSE 0 END) AS dead_books_mapped_conf,
               ROUND(
-                SUM(CASE WHEN live_seeders = 0 THEN CAST(data_size AS REAL) * COALESCE(pieces_ge1_pct, 0) ELSE 0 END)
-                / NULLIF(SUM(CASE WHEN live_seeders = 0 THEN data_size ELSE 0 END), 0),
+                SUM(CASE WHEN counted_seeders = 0 THEN CAST(data_size AS REAL) * COALESCE(pieces_ge1_pct, 0) ELSE 0 END)
+                / NULLIF(SUM(CASE WHEN counted_seeders = 0 THEN data_size ELSE 0 END), 0),
                 1
               ) AS dead_weighted_ge1_pct,
-              SUM(CASE WHEN live_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END) AS fragile_scanned,
-              SUM(CASE WHEN live_seeders BETWEEN 1 AND 2 AND peers_sampled >= 3 THEN 1 ELSE 0 END) AS fragile_ge3_count,
+              SUM(CASE WHEN counted_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END) AS fragile_scanned,
+              SUM(CASE WHEN counted_seeders BETWEEN 1 AND 2 AND peers_sampled >= 3 THEN 1 ELSE 0 END) AS fragile_ge3_count,
               ROUND(
-                SUM(CASE WHEN live_seeders BETWEEN 1 AND 2 AND peers_sampled >= 3 THEN CAST(data_size AS REAL) * COALESCE(pieces_ge3_pct, 0) ELSE 0 END)
-                / NULLIF(SUM(CASE WHEN live_seeders BETWEEN 1 AND 2 AND peers_sampled >= 3 THEN data_size ELSE 0 END), 0),
+                SUM(CASE WHEN counted_seeders BETWEEN 1 AND 2 AND peers_sampled >= 3 THEN CAST(data_size AS REAL) * COALESCE(pieces_ge3_pct, 0) ELSE 0 END)
+                / NULLIF(SUM(CASE WHEN counted_seeders BETWEEN 1 AND 2 AND peers_sampled >= 3 THEN data_size ELSE 0 END), 0),
                 1
               ) AS fragile_ge3_pct,
               SUM(CASE WHEN books_ge1 IS NOT NULL THEN 1 ELSE 0 END) AS books_mapped_torrents,
@@ -469,19 +499,19 @@ def compute_groups_data(conn: sqlite3.Connection, exclude_embargo: bool) -> Dict
               SUM(data_size) AS total_bytes,
               SUM(CASE WHEN live_scraped_at IS NOT NULL THEN 1 ELSE 0 END) AS scraped_count,
               ROUND(AVG(CASE WHEN live_scraped_at IS NOT NULL THEN live_seeders END), 2) AS live_avg_seeders,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 THEN 1 ELSE 0 END) AS live_zero,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 THEN num_files ELSE 0 END) AS live_zero_files,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 THEN data_size ELSE 0 END) AS live_zero_bytes,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders >= 3 THEN 1 ELSE 0 END) AS healthy_count,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END) AS fragile_count,
-              SUM(CASE WHEN live_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders = 0 THEN 1 ELSE 0 END) AS live_zero,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders = 0 THEN num_files ELSE 0 END) AS live_zero_files,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders = 0 THEN data_size ELSE 0 END) AS live_zero_bytes,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders >= 3 THEN 1 ELSE 0 END) AS healthy_count,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END) AS fragile_count,
+              SUM(CASE WHEN counted_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0
                             AND pieces_ge1_pct > 0 THEN 1 ELSE 0 END) AS dead_seen_count,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders >= 3 THEN data_size ELSE 0 END) AS healthy_bytes,
-              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END) AS fragile_bytes,
-              SUM(CASE WHEN live_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0 THEN 1 ELSE 0 END) AS dead_measured,
-              ROUND(SUM(CASE WHEN live_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders >= 3 THEN data_size ELSE 0 END) AS healthy_bytes,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND counted_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END) AS fragile_bytes,
+              SUM(CASE WHEN counted_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0 THEN 1 ELSE 0 END) AS dead_measured,
+              ROUND(SUM(CASE WHEN counted_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0
                              THEN CAST(data_size AS REAL) * COALESCE(pieces_ge1_pct, 0) END)
-                    / NULLIF(SUM(CASE WHEN live_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0
+                    / NULLIF(SUM(CASE WHEN counted_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0
                                       THEN data_size END), 0), 2) AS dead_seen_pct,
               SUM(CASE WHEN last_completed_increase_at IS NOT NULL THEN 1 ELSE 0 END) AS completed_up
             FROM torrents
@@ -606,6 +636,7 @@ def run_polite_scrape_batch(conn: sqlite3.Connection) -> Dict[str, Any]:
                      live_scraped_at = ?,
                      last_seen_complete_at = CASE WHEN ? > 0 THEN ? ELSE last_seen_complete_at END,
                      last_completed_increase_at = CASE WHEN ? = 1 THEN ? ELSE last_completed_increase_at END,
+                     proven_at = CASE WHEN ? > 0 THEN COALESCE(proven_at, ?) ELSE proven_at END,
                      min_seeders = ?,
                      max_seeders = ?
                    WHERE btih = ?""",
@@ -617,6 +648,8 @@ def run_polite_scrape_batch(conn: sqlite3.Connection) -> Dict[str, Any]:
                     entry["seeders"],
                     now,
                     completed_inc,
+                    now,
+                    entry["completed"],
                     now,
                     new_min,
                     new_max,
@@ -643,25 +676,25 @@ def run_polite_scrape_batch(conn: sqlite3.Connection) -> Dict[str, Any]:
                    )
                    SELECT
                      ?,
-                     SUM(CASE WHEN live_seeders >= 3 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN live_seeders >= 3 THEN data_size ELSE 0 END),
-                     SUM(CASE WHEN live_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN live_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END),
-                     SUM(CASE WHEN live_seeders = 0 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN live_seeders = 0 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders >= 3 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders >= 3 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders = 0 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders = 0 THEN data_size ELSE 0 END),
                      0,
                      SUM(COALESCE(live_seeders, 0)),
                      SUM(COALESCE(live_leechers, 0)),
                      SUM(CASE WHEN micro_checked_at >= ? AND peers_sampled > 0 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN micro_checked_at >= ? AND peers_sampled > 0 AND live_seeders = 0 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN micro_checked_at >= ? AND peers_sampled > 0 AND live_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL THEN books_ge1 ELSE 0 END),
-                     SUM(CASE WHEN micro_checked_at >= ? AND peers_sampled > 0 AND live_seeders = 0 AND pieces_ge1_pct = 100 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders >= 3 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders >= 3 THEN data_size ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders = 0 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders = 0 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN micro_checked_at >= ? AND peers_sampled > 0 AND counted_seeders = 0 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN micro_checked_at >= ? AND peers_sampled > 0 AND counted_seeders = 0 AND num_files > 1 AND books_ge1 IS NOT NULL THEN books_ge1 ELSE 0 END),
+                     SUM(CASE WHEN micro_checked_at >= ? AND peers_sampled > 0 AND counted_seeders = 0 AND pieces_ge1_pct = 100 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders >= 3 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders >= 3 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders = 0 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders = 0 THEN data_size ELSE 0 END),
                      SUM(CASE WHEN embargo = 0 THEN COALESCE(live_seeders, 0) ELSE 0 END),
                      SUM(CASE WHEN embargo = 0 THEN COALESCE(live_leechers, 0) ELSE 0 END)
                    FROM torrents WHERE live_scraped_at IS NOT NULL""",
@@ -679,22 +712,22 @@ def run_polite_scrape_batch(conn: sqlite3.Connection) -> Dict[str, Any]:
                    )
                    SELECT
                      ?,
-                     SUM(CASE WHEN live_seeders >= 3 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN live_seeders >= 3 THEN data_size ELSE 0 END),
-                     SUM(CASE WHEN live_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN live_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END),
-                     SUM(CASE WHEN live_seeders = 0 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN live_seeders = 0 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders >= 3 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders >= 3 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders = 0 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN counted_seeders = 0 THEN data_size ELSE 0 END),
                      0,
                      SUM(COALESCE(live_seeders, 0)),
                      SUM(COALESCE(live_leechers, 0)),
                      ?,
-                     SUM(CASE WHEN embargo = 0 AND live_seeders >= 3 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders >= 3 THEN data_size ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders = 0 THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN embargo = 0 AND live_seeders = 0 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders >= 3 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders >= 3 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders = 0 THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN embargo = 0 AND counted_seeders = 0 THEN data_size ELSE 0 END),
                      SUM(CASE WHEN embargo = 0 THEN COALESCE(live_seeders, 0) ELSE 0 END),
                      SUM(CASE WHEN embargo = 0 THEN COALESCE(live_leechers, 0) ELSE 0 END)
                    FROM torrents WHERE live_scraped_at IS NOT NULL""",
@@ -735,7 +768,7 @@ def push_kv_snapshot(conn: sqlite3.Connection) -> Dict[str, Any]:
     t_rows = conn.execute(
         """SELECT btih, display_name, group_name, data_size, num_files, embargo,
                   live_seeders, live_leechers, live_completed, live_scraped_at,
-                  last_seen_complete_at, last_completed_increase_at, min_seeders, max_seeders,
+                  last_seen_complete_at, last_completed_increase_at, proven_at, min_seeders, max_seeders,
                   dht_peers, dht_seeders_est, bitfield_max_pct, bitfield_union_pct,
                   pieces_ge3_pct, pieces_ge1_pct, min_piece_copies, peers_sampled, micro_checked_at,
                   books_ge3, books_ge1, books_broken, dht_checked_at
@@ -758,6 +791,7 @@ def push_kv_snapshot(conn: sqlite3.Connection) -> Dict[str, Any]:
             "generated_at": now_iso,
             "daily": project_history(daily, False),
             "snapshots_15m": project_history(hourly, False),
+            "counting_since": counting_since(conn),
             "sweeps": load_sweeps(conn, False),
         },
         "history_all_pub": {
@@ -766,6 +800,7 @@ def push_kv_snapshot(conn: sqlite3.Connection) -> Dict[str, Any]:
             "generated_at": now_iso,
             "daily": project_history(daily, True),
             "snapshots_15m": project_history(hourly, True),
+            "counting_since": counting_since(conn),
             "sweeps": load_sweeps(conn, True),
         },
         "torrents_default": {"total": ov_all.get("total_active", 0), "page": 1, "limit": 50, "items": [dict(r) for r in t_rows]},
@@ -830,7 +865,7 @@ API_INDEX_JSON = json.dumps(
                 "path": "/api/overview",
                 "cache_sec": 120,
                 "params": ["exclude_embargo=1 (optional)"],
-                "description": "Archive-wide survival totals, seeder buckets, monoliths, 0-seeder scan results, tracker-vs-scan checks, and daily history.",
+                "description": "Archive-wide survival totals (a listed seeder counts once there is evidence of a full copy; the rest are unproven_*), seeder buckets, monoliths, 0-seeder scan results, tracker-vs-scan checks, and daily history.",
             },
             {
                 "method": "GET",
@@ -846,7 +881,7 @@ API_INDEX_JSON = json.dumps(
                 "params": [
                     "q (search name/btih/group)",
                     "group (collection name)",
-                    "filter (all | zero_live | low_live | completed_up | dead_surviving | missing_pieces | micro_scanned)",
+                    "filter (all | zero_live | low_live | completed_up | unproven | dead_surviving | missing_pieces | micro_scanned)",
                     "sort (size_desc | live_seed_asc | live_seed_desc | last_complete_asc)",
                     "page (default 1)",
                     "limit (10–100, default 50)",
@@ -1092,19 +1127,21 @@ class Handler(BaseHTTPRequestHandler):
                 clauses.append("group_name = ?")
                 params.append(group)
             if flt == "zero_live":
-                clauses.append("live_scraped_at IS NOT NULL AND live_seeders = 0")
+                clauses.append("live_scraped_at IS NOT NULL AND counted_seeders = 0")
             elif flt == "low_live":
-                clauses.append("live_scraped_at IS NOT NULL AND live_seeders BETWEEN 1 AND 2")
+                clauses.append("live_scraped_at IS NOT NULL AND counted_seeders BETWEEN 1 AND 2")
             elif flt == "completed_up":
                 clauses.append("last_completed_increase_at IS NOT NULL")
+            elif flt == "unproven":
+                clauses.append("live_seeders > 0 AND counted_seeders = 0")
             elif flt == "micro_scanned":
                 clauses.append("micro_checked_at >= ? AND peers_sampled > 0")
                 params.append(MICRO_VALID_FROM)
             elif flt == "dead_surviving":
-                clauses.append("live_seeders = 0 AND micro_checked_at >= ? AND pieces_ge1_pct > 0")
+                clauses.append("counted_seeders = 0 AND micro_checked_at >= ? AND pieces_ge1_pct > 0")
                 params.append(MICRO_VALID_FROM)
             elif flt == "missing_pieces":
-                clauses.append("live_seeders = 0 AND micro_checked_at >= ? AND peers_sampled >= 3 AND pieces_ge1_pct < 100")
+                clauses.append("counted_seeders = 0 AND micro_checked_at >= ? AND peers_sampled >= 3 AND pieces_ge1_pct < 100")
                 params.append(MICRO_VALID_FROM)
             elif flt == "scraped":
                 clauses.append("live_scraped_at IS NOT NULL")
@@ -1134,7 +1171,7 @@ class Handler(BaseHTTPRequestHandler):
                 rows = conn.execute(
                     f"""SELECT btih, display_name, group_name, data_size, num_files, embargo,
                                live_seeders, live_leechers, live_completed, live_scraped_at,
-                               last_seen_complete_at, last_completed_increase_at, min_seeders, max_seeders,
+                               last_seen_complete_at, last_completed_increase_at, proven_at, min_seeders, max_seeders,
                                dht_peers, dht_seeders_est, bitfield_max_pct, bitfield_union_pct,
                                pieces_ge3_pct, pieces_ge1_pct, min_piece_copies, peers_sampled, micro_checked_at,
                                books_ge3, books_ge1, books_broken, dht_checked_at
@@ -1164,7 +1201,7 @@ class Handler(BaseHTTPRequestHandler):
                 row = conn.execute(
                     """SELECT btih, display_name, group_name, top_level_group, data_size, num_files, embargo,
                               live_seeders, live_leechers, live_completed, live_scraped_at,
-                              last_seen_complete_at, last_completed_increase_at, min_seeders, max_seeders,
+                              last_seen_complete_at, last_completed_increase_at, proven_at, min_seeders, max_seeders,
                               dht_peers, dht_seeders_est, bitfield_max_pct, bitfield_union_pct,
                               pieces_ge3_pct, pieces_ge1_pct, min_piece_copies, peers_sampled, micro_checked_at,
                               books_ge3, books_ge1, books_broken, dht_checked_at
@@ -1200,6 +1237,7 @@ class Handler(BaseHTTPRequestHandler):
                         "generated_at": utc_now_iso(),
                         "daily": project_history(daily, exclude_embargo),
                         "snapshots_15m": project_history(hourly, exclude_embargo),
+                        "counting_since": counting_since(conn),
                         "sweeps": load_sweeps(conn, exclude_embargo),
                     }
                     filename = f"aa-health-history-all{suffix}.json.gz"
@@ -1345,7 +1383,8 @@ class Handler(BaseHTTPRequestHandler):
                                 books_broken = CASE WHEN {can_replace} THEN ? ELSE books_broken END,
                                 micro_checked_at = CASE WHEN {can_replace} THEN ? ELSE micro_checked_at END,
                                 dht_checked_at = CASE WHEN ? IS NOT NULL THEN ? ELSE dht_checked_at END,
-                                last_seen_complete_at = CASE WHEN ? = 1 THEN ? ELSE last_seen_complete_at END
+                                last_seen_complete_at = CASE WHEN ? = 1 THEN ? ELSE last_seen_complete_at END,
+                                proven_at = CASE WHEN ? = 1 THEN COALESCE(proven_at, ?) ELSE proven_at END
                             WHERE btih = ?""",
                         (
                             peers, seed_est,
@@ -1361,6 +1400,7 @@ class Handler(BaseHTTPRequestHandler):
                             replace, now,
                             peers, now,
                             is_complete, now,
+                            is_complete if has_micro else 0, now,
                             btih,
                         ),
                     )

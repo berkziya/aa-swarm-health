@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import signal
 import sqlite3
 import time
@@ -248,6 +249,7 @@ def create_session(fetch: bool = False) -> lt.session:
         "alert_queue_size": 10000,
     }
     if fetch:
+        settings["alert_mask"] = lt.alert.category_t.error_notification | lt.alert.category_t.peer_log_notification
         return lt.session(settings, lt.session_flags_t.add_default_plugins)
     ses = lt.session(settings, 0)
     ses.add_extension("ut_pex")
@@ -377,6 +379,28 @@ class ActiveScan:
     fed_peers: Set[Any] = field(default_factory=set)
     bots: Set[str] = field(default_factory=set)
     suspects: Set[str] = field(default_factory=set)
+    empty_ips: Set[str] = field(default_factory=set)    # Said they don't have the description, so hold nothing
+    reached_empty: Set[str] = field(default_factory=set)  # Those of them that count as people, not bots
+    described: bool = False                             # Someone has the description, we just didn't get it
+
+
+def note_descriptions(fetch_ses: lt.session, active: Dict[str, ActiveScan]) -> None:
+    """Peers state the description's size when they connect. One that can share descriptions but states no size
+    doesn't have it, and without it can't hold any of the data. libtorrent only shows this in its peer log."""
+    for a in fetch_ses.pop_alerts():
+        if not isinstance(a, lt.peer_log_alert):
+            continue
+        msg = a.message()
+        if "<== EXTENDED_HANDSHAKE" not in msg or "ut_metadata" not in msg or not a.handle.is_valid():
+            continue
+        scan = active.get(str(a.handle.info_hash()).lower())
+        if scan is None:
+            continue
+        size = re.search(r"'metadata_size': *(\d+)", msg)
+        if size and int(size.group(1)) > 0:
+            scan.described = True
+        else:
+            scan.empty_ips.add(a.ip[0])
 
 
 def block_ip(sessions: Tuple[Any, ...], ip: str) -> None:
@@ -431,7 +455,7 @@ def sample_active(sessions: Tuple[Any, ...], scan: ActiveScan) -> Tuple[int, int
                 fake_full += 1
                 block_ips.append(ip)
             continue
-        readable = float(p.progress) if s.has_metadata else None
+        readable = float(p.progress) if s.has_metadata else 0.0 if ip in scan.empty_ips and not is_full else None
         rating = NODES.note(ip, client, scan.btih, scan.tier, readable, is_full)
         if rating == "bot":
             scan.bots.add(ip)
@@ -453,6 +477,9 @@ def sample_active(sessions: Tuple[Any, ...], scan: ActiveScan) -> Tuple[int, int
         if is_full:
             full_seeders += 1
             pct = 100
+        elif not s.has_metadata and ip in scan.empty_ips:
+            scan.reached_empty.add(ip)
+            continue
         elif not s.has_metadata:
             continue  # Bitfield can't be read yet: unknown, not 0%
         else:
@@ -514,6 +541,10 @@ def finalize_scan(scan: ActiveScan) -> Dict[str, Any]:
             scan.best_ge3_pct = 100 if floor >= 3 else 0
             scan.best_min_copies = floor
         scan.best_ge1_pct = 100
+    elif scan.best_ge1_pct is None and scan.reached_empty and not scan.described and not scan.metadata_saved:
+        # Nobody reached even has the description: measured, and nothing is there
+        scan.best_peers = len(scan.reached_empty)
+        scan.best_bf_max = scan.best_ge1_pct = scan.best_ge3_pct = scan.best_min_copies = 0
 
     books_ge3 = books_ge1 = books_broken = None
     if scan.layout is not None and scan.best_peers > 0:
@@ -790,7 +821,7 @@ def main():
 
             while running and (q_idx < len(queue) or active):
                 pump_dht_replies(ses, active)
-                fetch_ses.pop_alerts()
+                note_descriptions(fetch_ses, active)
 
                 now = time.monotonic()
                 tokens = min(LOOKUPS_PER_SEC * 2, tokens + (now - last_tick) * LOOKUPS_PER_SEC)

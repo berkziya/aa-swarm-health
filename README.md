@@ -16,8 +16,10 @@ Read-only availability monitor for Anna's Archive torrents: how much still has a
 
 Two measurements, kept separate:
 
-- **Tracker counts:** one request a minute to OpenTrackr, 60 torrents each. They cover every torrent but can't be verified.
+- **Tracker counts:** one request a minute to OpenTrackr, 60 torrents each. They cover every torrent but are only claims, so a listed seeder counts once there is evidence: a finished download on the tracker, or a full copy seen in a scan. The rest is reported as `unproven_*`. History before `counting_since` counted every listed seeder.
 - **Peer scans:** pieces actually seen, through DHT and PEX only. These are minimums, since a scan never reaches every peer.
+
+A peer that doesn't even have a torrent's description can't hold any of it, so a swarm where nobody has it is recorded as empty.
 
 The scanner rates nodes by behaviour: monitoring bots (in many swarms, never holding anything) aren't counted as peers, and nodes claiming full copies of many swarms with no listed seeder aren't counted as copies. Ratings live in memory for 24 hours; addresses are never logged or sent.
 
