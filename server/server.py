@@ -58,6 +58,8 @@ STATIC_FILES = {
     "/llms.txt": ("llms.txt", "text/plain; charset=utf-8", 3600),
     "/robots.txt": ("robots.txt", "text/plain; charset=utf-8", 3600),
     "/sitemap.xml": ("sitemap.xml", "application/xml; charset=utf-8", 3600),
+    "/fonts/geist.woff2": ("fonts/geist.woff2", "font/woff2", 2592000),
+    "/fonts/OFL.txt": ("fonts/OFL.txt", "text/plain; charset=utf-8", 2592000),
 }
 
 DB_WRITE_LOCK = threading.Lock()
@@ -470,6 +472,10 @@ def compute_groups_data(conn: sqlite3.Connection, exclude_embargo: bool) -> Dict
               SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 THEN 1 ELSE 0 END) AS live_zero,
               SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 THEN num_files ELSE 0 END) AS live_zero_files,
               SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders = 0 THEN data_size ELSE 0 END) AS live_zero_bytes,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders >= 3 THEN 1 ELSE 0 END) AS healthy_count,
+              SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders BETWEEN 1 AND 2 THEN 1 ELSE 0 END) AS fragile_count,
+              SUM(CASE WHEN live_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0
+                            AND pieces_ge1_pct > 0 THEN 1 ELSE 0 END) AS dead_seen_count,
               SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders >= 3 THEN data_size ELSE 0 END) AS healthy_bytes,
               SUM(CASE WHEN live_scraped_at IS NOT NULL AND live_seeders BETWEEN 1 AND 2 THEN data_size ELSE 0 END) AS fragile_bytes,
               SUM(CASE WHEN live_seeders = 0 AND micro_checked_at >= :cut AND peers_sampled > 0 THEN 1 ELSE 0 END) AS dead_measured,

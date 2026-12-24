@@ -13,6 +13,7 @@
   <meta property="og:description" content="Read-only BitTorrent swarm availability telemetry for 25,386 Anna's Archive infohashes (207.8M files · 1.36 PB). No files, torrents, or magnet links hosted." />
   <meta name="twitter:card" content="summary" />
   <link rel="alternate" type="text/plain" href="/llms.txt" title="LLM API Guide" />
+  <link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
   <script>
     try {
@@ -21,44 +22,53 @@
     } catch {}
   </script>
   <style>
-:root,html[data-theme=dark]{color-scheme:dark;--bg:#0b0d11;--line:rgba(255,255,255,.09);--text:#eef1f5;--muted:#98a2b1;--dim:#768091;--c3:#1f9d6b;--c1:#4d9de0;--cp:#c98500;--c0:#d6455a;--pop:#13171f}
-html[data-theme=light]{color-scheme:light;--bg:#f7f6f2;--line:rgba(20,18,15,.13);--text:#161513;--muted:#5c574f;--dim:#756f65;--c3:#0b7a55;--c1:#3b86d1;--cp:#b7791f;--c0:#b4232f;--pop:#fff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Inter,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-main,.top{max-width:980px;margin:0 auto;padding:0 24px}.top{display:flex;align-items:center;gap:16px;padding-block:14px}.top b{font-size:14px}.sp{flex:1}
-button,label{font:inherit;font-size:13px;color:var(--muted)}button{background:none;border:0;padding:6px 2px;cursor:pointer}button:hover,button[aria-pressed=true]{color:var(--text)}.rng button{border-bottom:2px solid transparent;border-radius:0}.rng button[aria-pressed=true]{border-bottom-color:var(--c1)}:focus-visible{outline:2px solid var(--c1);outline-offset:2px}
-label{white-space:nowrap;display:flex;gap:8px;align-items:center;cursor:pointer}
-section{padding:40px 0;border-top:1px solid var(--line)}section:first-child{border:0;padding-top:44px}
-h1{font-size:clamp(28px,5vw,44px);line-height:1.14;letter-spacing:-.025em;margin:0 0 14px;font-weight:650;max-width:19ch;text-wrap:balance}h2{font-size:18px;margin:0 0 4px;font-weight:600;letter-spacing:-.01em}
-p{margin:0;color:var(--muted);max-width:62ch}.num{font-variant-numeric:tabular-nums}
-.bar{display:flex;gap:2px;height:22px;margin:30px 0 16px}.bar i{display:block;min-width:3px}.bar i:first-child{border-radius:4px 0 0 4px}.bar i:last-child{border-radius:0 4px 4px 0}
-.key{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}.key div{font-size:13px;color:var(--muted)}.key strong{display:block;font-size:22px;color:var(--text);font-weight:600;letter-spacing:-.02em}.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px}
-.row{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}.rng{display:flex;gap:16px}
-.chart{position:relative}svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--dim);font-size:11px}
-.tip{position:absolute;top:0;pointer-events:none;background:var(--pop);border:1px solid var(--line);padding:8px 10px;font-size:12px;border-radius:6px;display:none;white-space:nowrap;z-index:2}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start}.big{font-size:44px;font-weight:650;letter-spacing:-.03em;line-height:1.1;margin:14px 0 4px}
-dl{margin:0}dl div{display:flex;justify-content:space-between;gap:20px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}dt{color:var(--muted)}dd{margin:0;text-align:right}
-.prog{height:4px;background:var(--line);margin:16px 0 8px}.prog i{display:block;height:100%;background:var(--c1)}
-table{width:100%;border-collapse:collapse;font-size:14px}th{font-weight:400;color:var(--dim);font-size:12px;text-align:left;padding:8px 12px 8px 0}td{padding:10px 12px 10px 0;border-top:1px solid var(--line);vertical-align:middle}.r{text-align:right}td.num{white-space:nowrap}td .bar{height:9px;margin:0;min-width:120px}td small{color:var(--dim);display:block;font-size:12px}.nm{max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(max-width:680px){main,.top{padding-inline:16px}.key{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr;gap:28px}.hs,.top .sp+label span{display:none}.top b{white-space:nowrap}.nm{max-width:170px;white-space:normal;overflow-wrap:anywhere}td .bar{min-width:84px}section{padding:30px 0}.top{gap:12px}}
-a{color:inherit}.top nav{display:flex;gap:16px;font-size:13px;color:var(--muted)}.top nav a{text-decoration:none}.top nav a:hover{color:var(--text)}
-#live{font-size:12px;color:var(--dim);white-space:nowrap}#live.off{color:var(--cp)}
-.ctl{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}input[type=search],select{font:inherit;font-size:13px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px}input[type=search]{flex:1;min-width:200px}
-.lnk{font-size:14px;color:var(--text);padding:0;text-align:left}.lnk:hover{text-decoration:underline}.hash{font-size:12px;color:var(--dim);padding:0}
-.pager{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin-top:12px}.pager div{display:flex;gap:16px}button:disabled{opacity:.35;cursor:default}
-footer{border-top:1px solid var(--line);padding:32px 0 56px}details{border-bottom:1px solid var(--line);padding:11px 0;font-size:14px}summary{cursor:pointer}details p{padding-top:8px}.legal{font-size:12.5px;color:var(--dim);max-width:none;margin-top:20px}.err{padding:16px 0;color:var(--muted);font-size:14px}
-@media(max-width:680px){.top{flex-wrap:wrap}.top nav{display:none}}
+@font-face{font-family:Geist;src:url(/fonts/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root,html[data-theme=dark]{color-scheme:dark;--bg:#0c0d0d;--ink:#f1f1ee;--mut:#8d918f;--line:#232625;--s4:#b9bdb8;--s3:#6c726f;--s2:#434846;--s0:#1d201f}
+html[data-theme=light]{color-scheme:light;--bg:#fff;--ink:#111312;--mut:#666b68;--line:#e3e6e4;--s4:#3b403d;--s3:#9da39f;--s2:#c3c8c5;--s0:#ebedec}
+*{box-sizing:border-box;min-width:0;scrollbar-width:thin}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
+.w{max-width:1560px;margin-inline:auto;padding-inline:clamp(16px,3.2vw,48px)}
+h1,h2,p,dl,dd{margin:0}h1{font-size:clamp(30px,4.2vw,54px);line-height:1.04;letter-spacing:-.035em;font-weight:500;max-width:17ch;text-wrap:balance}h2{font-size:20px;font-weight:500;letter-spacing:-.015em}
+p,.mut{color:var(--mut)}a{color:inherit}button,input,select{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:left}button:disabled{opacity:.35;cursor:default}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}[hidden],.wait section,.wait #mw{display:none!important}
+.n{font-variant-numeric:tabular-nums}.r{text-align:right}
+header{display:flex;gap:8px 24px;align-items:center;min-height:60px;font-size:14px;color:var(--mut);white-space:nowrap}header b{color:var(--ink);font-weight:500}header .sp{flex:1}nav{display:flex;gap:20px}nav a{text-decoration:none}nav a:hover,header button:hover,header label:hover{color:var(--ink)}label{display:flex;gap:8px;align-items:center;cursor:pointer}input[type=checkbox]{accent-color:var(--ink);margin:0}#live.off{color:var(--ink);font-weight:500}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px 48px;align-items:end;padding-block:28px 26px}.top p{margin-top:16px;max-width:52ch}
+.key{display:grid;grid-template-columns:auto auto auto;gap:5px 16px;font-size:14px;color:var(--mut);align-items:center}.key b{color:var(--ink);font-weight:500;text-align:right}
+.sw{display:inline-block;width:10px;height:10px;flex:none}.gap{box-shadow:inset 0 0 0 1px var(--s3)}
+#read{position:sticky;top:0;z-index:3;background:var(--bg);height:42px;border-top:1px solid var(--line);display:flex;align-items:center;gap:20px;font-size:14px;color:var(--mut);white-space:nowrap;overflow:hidden}#read b{color:var(--ink);font-weight:500}#read button{color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--mut)}
+canvas{display:block;width:100%;cursor:pointer;touch-action:pan-y}
+section{padding-top:72px;scroll-margin-top:0}.hd{display:flex;gap:8px 20px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;margin-bottom:20px}.hd p{font-size:14px}
+.rng{display:flex;gap:16px;font-size:14px;color:var(--mut)}.rng button:hover,.rng [aria-pressed=true]{color:var(--ink)}.rng [aria-pressed=true]{text-decoration:underline;text-underline-offset:5px}
+.two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:clamp(28px,5vw,80px)}
+.chart{position:relative}svg{display:block;overflow:visible}svg text{fill:var(--mut);font-size:12px}svg .v{fill:var(--ink);font-size:16px;font-weight:500}
+.tip{position:absolute;top:-6px;display:none;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:4px 8px;white-space:nowrap;z-index:2}
+dl div{display:grid;grid-template-columns:72px 1fr;padding:11px 0;border-top:1px solid var(--line)}dt{order:2}dt span{display:block;color:var(--mut);font-size:14px}dd{font-size:22px;letter-spacing:-.02em;line-height:1.1}
+.big{font-size:44px;font-weight:500;letter-spacing:-.035em;line-height:1.1;margin:18px 0 6px}
+table{border-collapse:collapse;width:100%}th{font-weight:400;color:var(--mut);font-size:13px;text-align:left;padding:0 16px 8px 0;white-space:nowrap}td{padding:9px 16px 9px 0;border-top:1px solid var(--line)}th:last-child,td:last-child{padding-right:0}td.n{white-space:nowrap}th.r{text-align:right}td small{display:block;color:var(--mut);font-size:13px}
+.s{display:flex;height:12px;gap:1px;min-width:6px}.s i{min-width:1px}.tw{display:inline-block;width:18px;color:var(--mut)}td button:hover{text-decoration:underline;text-underline-offset:3px}
+.on td{background:color-mix(in srgb,var(--s0) 45%,transparent)}.sub td{font-size:14px;color:var(--mut);padding-block:7px}.sub td:first-child{padding-left:18px;color:var(--ink)}.sub button{color:var(--ink)}
+.st{display:flex;gap:10px;align-items:baseline}.nm{overflow-wrap:anywhere}.hash:hover{color:var(--ink)}
+.ctl{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px;font-size:14px}.ctl input,.ctl select{background:var(--bg);border:1px solid var(--line);border-radius:0;height:36px;padding:0 10px}.ctl input{flex:1;min-width:220px}.ctl input::placeholder{color:var(--mut);opacity:1}
+.pager{display:flex;justify-content:space-between;gap:16px;font-size:14px;color:var(--mut);border-top:1px solid var(--line);padding-top:12px}.pager div{display:flex;gap:20px}.pager button{color:var(--ink)}
+footer{padding-block:72px;font-size:14px}details{border-top:1px solid var(--line);padding:11px 0}summary{cursor:pointer}details p{padding-top:8px;max-width:75ch}.legal{font-size:13px;max-width:100ch;margin-top:20px}
+@media(max-width:1000px){.md{display:none}}
+@media(max-width:760px){.hs,nav{display:none}header{display:grid;grid-template-columns:1fr auto;padding-block:12px}header .sp{display:none}#th{grid-area:1/2;justify-self:end}.ctl>*{flex:1}.top,.two{grid-template-columns:minmax(0,1fr)}.top{padding-top:14px}.key{grid-template-columns:auto 1fr auto}#read{gap:12px;font-size:13px}section{padding-top:52px}
+#gt,#tt{table-layout:fixed}#gt th,#tt th{white-space:normal;vertical-align:bottom}#gt th:nth-child(2){width:28%!important}#gt th:nth-child(4){width:25%}#tt th:nth-child(3){width:34%}#tt th:nth-child(4){width:19%}td{padding-right:10px;font-size:14px}.nm{overflow-wrap:anywhere}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
   </style>
 </head>
 <body>
-<div class="top"><b>Anna's Archive Swarm Health</b><span id="live">Loading…</span><span class="sp"></span><nav><a href="#collections">Collections</a><a href="#torrents">Torrents</a><a href="/api">API</a><a href="https://github.com/berkziya/aa-swarm-health" rel="noopener">GitHub</a></nav><label><input type="checkbox" id="emb"> Hide embargoed</label><button id="th">Light</button></div>
-<main>
-<section><h1 id="hl">Loading…</h1><p id="sub"></p><div class="bar" id="hb" role="img"></div><div class="key" id="key"></div></section>
-<section><div class="row"><div><h2>Full copies over time</h2><p>Share of the data, from tracker counts.</p></div><div class="rng" id="rng"><button data-h="24">24h</button><button data-h="168" aria-pressed="true">7d</button><button data-h="0">All</button></div></div><div class="chart" id="c1"></div></section>
-<section class="two"><div><h2>What survives without a full copy</h2><p>We ask people still in these torrents which pieces they hold.</p><div class="big num" id="sv"></div><p id="svs"></p><div id="pw"><div class="prog"><i id="pg"></i></div></div><div class="chart" id="c2" style="margin-top:18px"></div><p id="pgs" style="font-size:13px"></p></div>
-<div><h2>Can the counts be trusted?</h2><p style="margin-bottom:10px">The tracker reports seeders. Scans check them, but never reach everyone.</p><dl id="sure"></dl></div></section>
-<section id="collections"><h2>Collections</h2><p style="margin-bottom:14px">Most data without a full copy first.</p><table id="gt"></table><button id="more" style="margin-top:12px"></button></section>
-<section id="torrents"><h2 style="margin-bottom:14px">Torrents</h2><div class="ctl"><input type="search" id="q" placeholder="Search name, hash or collection" aria-label="Search torrents"><select id="flt" aria-label="Filter"><option value="all">All torrents</option><option value="zero_live">No full copy</option><option value="dead_surviving">No full copy, pieces seen</option><option value="low_live">1–2 full copies</option><option value="micro_scanned">Scanned</option><option value="completed_up">Downloads finished since tracking began</option></select><select id="srt" aria-label="Sort"><option value="size_desc">Largest first</option><option value="live_seed_asc">Fewest seeders</option><option value="live_seed_desc">Most seeders</option><option value="last_complete_asc">Longest without a full copy</option></select></div><button id="chip" hidden></button><table id="tt"></table><div class="pager"><span id="pi"></span><div><button id="pv">Previous</button><button id="nx">Next</button></div></div></section>
-<footer><details name="faq">
+<header class="w"><b>Anna’s Archive swarm health</b><span id="live">Loading…</span><span class="sp"></span><nav><a href="#collections">Collections</a><a href="#torrents">Torrents</a><a href="/api">API</a><a href="https://github.com/berkziya/aa-swarm-health" rel="noopener">GitHub</a></nav><label id="el"><input type="checkbox" id="emb"> Hide embargoed</label><button id="th">Light</button></header>
+<main class="w wait">
+<div class="top"><div><h1 id="hl">Loading…</h1><p id="sub"></p></div><div class="key n" id="key"></div></div>
+<div id="mw"><div id="read"></div><canvas id="map" role="img" aria-label="Every torrent, grouped by collection and shaded by how many full copies are online. The collections table below has the same data."></canvas></div>
+<section id="collections"><div class="hd"><h2>Collections, most at risk first</h2><p id="lg"></p></div><table id="gt"></table></section>
+<section class="two"><div><div class="hd"><h2>Share of the data with a full copy</h2><div class="rng" id="rng"><button data-h="24">24h</button><button data-h="168" aria-pressed="true">7d</button><button data-h="0">All</button></div></div><div class="chart" id="c1"></div></div><div><div class="hd"><h2>How far to trust the counts</h2></div><dl id="sure"></dl></div></section>
+<section class="two"><div><h2>What survives without a full copy</h2><div class="big n" id="sv"></div><p id="svs" style="max-width:52ch"></p><p id="pgs" style="font-size:14px;margin-top:12px"></p></div><div class="chart" id="c2"></div></section>
+<section id="torrents"><div class="hd"><h2 id="tn">Torrents</h2><button id="cl" class="mut" hidden>Show all collections</button></div><div class="ctl"><input type="search" id="q" placeholder="Search name, hash or collection" aria-label="Search torrents"><select id="flt" aria-label="Filter"><option value="all">All torrents</option><option value="zero_live">No full copy</option><option value="dead_surviving">No full copy, pieces seen</option><option value="low_live">1–2 full copies</option><option value="micro_scanned">Scanned</option><option value="completed_up">Downloads finished since tracking began</option></select><select id="srt" aria-label="Sort"><option value="size_desc">Largest first</option><option value="live_seed_asc">Fewest seeders</option><option value="live_seed_desc">Most seeders</option><option value="last_complete_asc">Longest without a full copy</option></select></div><table id="tt"></table><div class="pager"><span id="pi"></span><div><button id="pv">Previous</button><button id="nx">Next</button></div></div></section>
+</main>
+<footer class="w"><details name="faq">
         <summary>What are embargoed torrents?</summary>
         <p>7,705 newer torrents (406 TB, 157M files) were held back under Anna's Archive's temporary release hold before the takedown. They are normal, valid torrents, but most have no full seeder. Included by default to reflect the full archive at risk; use <em>Hide embargoed</em> to view released-only torrents.</p>
       </details>
@@ -74,15 +84,14 @@ footer{border-top:1px solid var(--line);padding:32px 0 56px}details{border-botto
         <strong>Notice:</strong> This site is an independent, read-only network telemetry dashboard for informational and research purposes. It does not host, store, cache, or distribute any books, media, <code>.torrent</code> files, or magnet links — only aggregated BitTorrent swarm availability statistics gathered from public tracker scrapes and passive, zero-payload bitfield observations. Visitors are solely responsible for complying with applicable laws in their jurisdiction.
       </p>
     <p class="legal"><a href="/api/history?range=all">History JSON</a> · <a href="/api/history?range=all&amp;format=json.gz">Download .gz</a> · <a href="/api">API</a> · <a href="https://github.com/berkziya/aa-swarm-health" rel="noopener">GitHub</a></p></footer>
-</main>
 <script>
-const $=i=>document.getElementById(i),R=document.documentElement;
-let pub=false,hrs=168,all=false,O=null,G=[],H=[],SW=[],page=1,group="",off="",ab=null,failed=false;
-const tb=b=>{b=b||0;const t=b/1024**4;return t>=100?Math.round(t)+" TB":t>=1?t.toFixed(1)+" TB":b>=1024**3?Math.round(b/1024**3)+" GB":Math.max(b?1:0,Math.round(b/1024**2))+" MB"},fm=n=>Intl.NumberFormat("en",{notation:"compact",maximumFractionDigits:1}).format(n||0),nf=n=>Number(n||0).toLocaleString("en"),pc=(a,b)=>b?100*a/b:0,p0=x=>x>0&&x<1?"<1%":Math.round(x)+"%",least=x=>x>0&&x<1?"<1%":"≥ "+Math.round(x)+"%";
-const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=i=>document.getElementById(i),R=document.documentElement,css=n=>getComputedStyle(R).getPropertyValue(n).trim();
+let pub=false,hrs=168,O=null,G=[],H=[],SW=[],page=1,sel="",off="",ab=null,failed=false,kids={};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),nf=n=>Number(n||0).toLocaleString("en"),pc=(a,b)=>b?100*a/b:0,p0=x=>x>0&&x<1?"<1%":Math.round(x)+"%",least=x=>x>0&&x<1?"<1%":"≥ "+Math.round(x)+"%";
+const tb=b=>{b=b||0;const t=b/1024**4;return t>=100?Math.round(t)+" TB":t>=1?t.toFixed(1)+" TB":b>=1024**3?Math.round(b/1024**3)+" GB":Math.max(b?1:0,Math.round(b/1024**2))+" MB"};
 const rel=t=>{const m=Math.max(0,Math.round((Date.now()-Date.parse(t))/6e4));return m<1?"just now":m<60?m+"m ago":m<2880?Math.floor(m/60)+"h ago":Math.floor(m/1440)+"d ago"};
-const mid=t=>{t=String(t).replace(/^annas_archive_(data|meta)__aacid__/,"").replace(/\.torrent$/,"").replace(/__(\d{8})T\d{6}Z--.*$/," · $1");return t.length>44?t.slice(0,20)+"…"+t.slice(-23):t};
-const bar=s=>s.filter(x=>x[1]>0).map(x=>`<i style="flex:${x[1]};background:var(${x[0]})" title="${x[2]}: ${tb(x[1])}"></i>`).join("");
+const mid=t=>{t=String(t).replace(/^annas_archive_(data|meta)__aacid__/,"").replace(/\.torrent$/,"").replace(/__(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)\d\dZ--.*$/," · $1-$2-$3 $4:$5");return t.length>52?t.slice(0,24)+"…"+t.slice(-24):t};
+const sq=c=>`<i class="sw${c==="--s0"?" gap":""}" style="background:var(${c})"></i>`;
 // Live API first; if the origin is down, the last saved snapshot.
 async function api(path,opts){
   try{const r=await fetch("/api/"+path,opts);if(!r.ok)throw new Error("HTTP "+r.status);const d=await r.json();off="";return d}
@@ -90,64 +99,107 @@ async function api(path,opts){
 }
 function status(){const l=$("live");l.className=off||failed?"off":"";l.textContent=failed?"Data unavailable":off?"Offline · data from "+(off==="unknown"?"an earlier snapshot":rel(off)):O&&O.last_live_scrape?"Updated "+rel(O.last_live_scrape):""}
 function drawTop(){
-  const o=O,s=o.scan||{},tot=o.healthy_bytes+o.fragile_bytes+o.dead_bytes,full=pc(o.healthy_bytes+o.fragile_bytes,tot),has=s.dead_measured>0,sr=(s.dead_seen_pct||0)/100,seen=o.dead_bytes*sr;
-  $("hl").textContent=`${Math.floor(full)}% of ${pub?"non-embargoed data":"the archive"} still has a full copy online`;
-  $("sub").textContent=`The other ${tb(o.dead_bytes)} has none${!pub&&o.embargo_dead_bytes!=null?`, and ${Math.round(pc(o.embargo_dead_bytes,o.dead_bytes))}% of that is embargoed`:""}.`+(has?` Scans of those torrents have found about ${p0(100*sr)} of their data.`:"");
-  const seg=[["--c3",o.healthy_bytes,"3+ full copies",fm(o.healthy_files)+" files"],["--c1",o.fragile_bytes,"1–2 full copies",fm(o.fragile_files)+" files"]].concat(has?[["--cp",seen,"No full copy, pieces seen","estimate from scans"],["--c0",o.dead_bytes-seen,"No full copy, not seen","estimate from scans"]]:[["--c0",o.dead_bytes,"No full copy",fm(o.dead_files)+" files"]]);
-  $("hb").innerHTML=bar(seg);$("hb").setAttribute("aria-label",seg.map(x=>x[2]+" "+tb(x[1])).join(", "));
-  $("key").innerHTML=seg.map((x,i)=>`<div><strong class="num">${has&&i>1?"~":""}${tb(x[1])}</strong><i class="sw" style="background:var(${x[0]})"></i>${x[2]}<br>${x[3]}</div>`).join("");
+  const o=O,s=o.scan||{},tot=o.healthy_bytes+o.fragile_bytes+o.dead_bytes,has=s.dead_measured>0,sr=(s.dead_seen_pct||0)/100,seen=o.dead_bytes*sr;
+  $("hl").textContent=`${Math.floor(pc(o.healthy_bytes+o.fragile_bytes,tot))}% of ${pub?"the released data":"the archive"} still has a full copy online`;
+  $("sub").textContent=`The other ${tb(o.dead_bytes)} has none${!pub&&o.embargo_dead_bytes!=null?`, and ${Math.round(pc(o.embargo_dead_bytes,o.dead_bytes))}% of that is embargoed`:""}.`;
+  $("key").innerHTML=[["--s4","3+ full copies",tb(o.healthy_bytes)],["--s3","1–2 full copies",tb(o.fragile_bytes)]].concat(has?[["--s2","Only pieces seen","~"+tb(seen)],["--s0","Nothing seen","~"+tb(o.dead_bytes-seen)]]:[["--s0","No full copy",tb(o.dead_bytes)]]).map(x=>`${sq(x[0])}<span>${x[1]}</span><b>${x[2]}</b>`).join("");
   $("sv").textContent=has?least(100*sr):"–";
-  $("svs").textContent=has?`of the data, across ${nf(s.dead_measured)} torrents measured. In ${nf(s.dead_nothing_seen)} of them we found nothing.`:"No recent scans.";
-  const sw=s.sweep||{},c=pc(sw.tried,sw.torrents);$("pg").style.width=c+"%";
-  $("sure").innerHTML=[["Listed with 3+ seeders",s.healthy_confirmed,s.healthy_measured,"full copy confirmed in "],["Listed with 1–2 seeders",s.fragile_confirmed,s.fragile_measured,"full copy confirmed in "],["Torrents we could read",s.measured,s.tried,""," of those tried"],["People reached per torrent",s.peers_reached,s.peers_listed,""," of the swarm"]].map(x=>`<div><dt>${x[0]}</dt><dd class="num">${x[2]>0?x[3]+p0(Math.min(100,pc(x[1],x[2])))+(x[4]||""):"no recent scans"}</dd></div>`).join("")+`<div><dt>Fake seeders and bots</dt><dd>ignored in scans only</dd></div>`;
-  drawSweeps()}
-function drawSweeps(){const s=(O.scan||{}).sweep||{},trend=SW.length>1,last=SW.at(-1);
-  $("pw").hidden=trend;$("c2").hidden=!trend;
-  const now=`${nf(s.tried)} of ${nf(s.torrents)} tried`;
-  $("pgs").textContent=trend?`Share found in each full sweep. Last finished ${rel(last.finished_at)}; next: ${now}.`:last?`One full sweep finished ${rel(last.finished_at)}. The trend starts after the next: ${now}.`:`First full sweep: ${now}.`;
-  if(trend)line($("c2"),SW.map(x=>({t:Date.parse(x.finished_at),v:[x.seen_pct]})),[["Found",p=>p.v[0],"var(--cp)"]],150,"Share of data found per finished sweep")}
-function drawGroups(){const g=[...G].sort((a,b)=>b.live_zero_bytes-a.live_zero_bytes),sh=all?g:g.slice(0,8);
-  $("gt").innerHTML=`<tr><th>Collection</th><th class="r">Size</th><th style="width:34%">Availability</th><th class="r">No full copy</th><th class="r hs">Seen there</th></tr>`+sh.map(x=>{const v=x.dead_seen_pct||0;return`<tr><td><button class="lnk" data-g="${esc(x.group_name)}">${esc(x.group_name)}</button></td><td class="r num">${tb(x.total_bytes)}</td><td><div class="bar">${bar([["--c3",x.healthy_bytes,"3+ full copies"],["--c1",x.fragile_bytes,"1–2 full copies"],["--c0",x.live_zero_bytes,"No full copy"]])}</div></td><td class="r num">${x.live_zero_bytes?tb(x.live_zero_bytes):"none"}</td><td class="r num hs">${!x.live_zero_bytes?"":x.dead_measured>=Math.min(10,x.live_zero)?(v>0?least(v):"nothing yet"):'<span style="color:var(--dim)">too few scans</span>'}</td></tr>`}).join("");
-  $("more").textContent=all?"Show fewer":`Show all ${g.length}`;$("more").hidden=g.length<=8}
+  $("svs").textContent=has?`of the data. We asked people still in ${nf(s.dead_measured)} of these torrents which pieces they hold, and in ${nf(s.dead_nothing_seen)} of them we found nothing.`:"No recent scans.";
+  const fig=(a,b)=>b>0?p0(Math.min(100,pc(a,b))):"–";
+  $("sure").innerHTML=[["Listed with 3+ seeders",fig(s.healthy_confirmed,s.healthy_measured),"had a full copy when we scanned"],["Listed with 1–2 seeders",fig(s.fragile_confirmed,s.fragile_measured),"had a full copy when we scanned"],["Torrents we could read",fig(s.measured,s.tried),`of the ${nf(s.tried)} we tried`],["People reached",fig(s.peers_reached,s.peers_listed),"of those the tracker lists"]].map(x=>`<div><dt>${x[0]}<span>${x[2]}</span></dt><dd class="n">${x[1]}</dd></div>`).join("")}
+function drawSweeps(){const s=(O.scan||{}).sweep||{},trend=SW.length>1,last=SW.at(-1),now=`${nf(s.tried)} of ${nf(s.torrents)} tried`;
+  $("c2").hidden=!trend;
+  $("pgs").textContent=trend?`The chart shows each full round of scans. Last finished ${rel(last.finished_at)}; next: ${now}.`:last?`One full round finished ${rel(last.finished_at)}. The trend starts after the next: ${now}.`:`First full round: ${now}.`;
+  if(trend)line($("c2"),SW.map(x=>({t:Date.parse(x.finished_at),v:[x.seen_pct]})),[["Found",p=>p.v[0],"var(--ink)"]],190,"Share of data found per finished round of scans")}
+
+// Map: one square per torrent. Small collections share a block.
+let L=[],C=5,hot=null;
+const NAME={4:"3+ full copies",3:"1–2 full copies",2:"No full copy, pieces seen",0:"No full copy, nothing seen"},cv=$("map");
+const states=g=>{const a=g.healthy_count,b=g.fragile_count,c=g.dead_seen_count,s="4".repeat(a)+"3".repeat(b)+"2".repeat(c);return s+"0".repeat(Math.max(0,g.count-s.length))};
+function blocks(){const all=G.map(g=>({n:g.group_name,s:states(g),k:null})),small=all.filter(b=>b.s.length<180),big=all.filter(b=>b.s.length>=180);
+  if(small.length>1)big.push({n:small.length+" small collections",s:small.map(b=>b.s).join(""),k:small.flatMap(b=>Array(b.s.length).fill(b.n))});else big.push(...small);
+  return big.sort((a,b)=>b.s.length-a.s.length)}
+const own=(b,j)=>b.k?b.k[j]:b.n;
+function lay(g){const W=cv.clientWidth,ph=W<600,N=ph?40:30,top=20,foot=ph?10:14;C=ph?3:W>1500?7:W>1050?6:5;let x=0,y=0;L=[];
+  const wrap=()=>{y+=top+N*C+foot;x=0};
+  for(const b of blocks()){const need=Math.ceil(b.s.length/N)*C,lab=g.measureText(b.n).width+10;let i=0;
+    if(x&&Math.min(need,lab)>W-x)wrap();
+    while(i<b.s.length){const cols=Math.min(Math.ceil((b.s.length-i)/N),Math.floor((W-x)/C));if(cols<1){wrap();continue}
+      const w=Math.min(W-x,Math.max(cols*C,lab));L.push({b,i,x,y:y+top,cols,N,w,first:!i});i+=cols*N;x+=w+C*2.5;if(i<b.s.length)wrap()}}
+  return y+(x?top+N*C:0)+4}
+function drawMap(){
+  if(!G.length||G[0].healthy_count==null){$("mw").hidden=true;return}
+  $("mw").hidden=false;const g=cv.getContext("2d"),F=`500 ${cv.clientWidth<600?12:13}px Geist,system-ui,sans-serif`;g.font=F;
+  const h=lay(g),r=devicePixelRatio||1,W=cv.clientWidth;cv.style.height=h+"px";cv.width=Math.round(W*r);cv.height=Math.round(h*r);g.scale(r,r);g.font=F;
+  const col={4:css("--s4"),3:css("--s3"),2:css("--s2"),0:css("--s0")},ink=css("--ink"),mut=css("--mut"),gap=C>4?1.5:1;
+  for(const q of L){const nm=q.first?[q.b.n]:[q.b.n+" (continued)",q.b.n];g.globalAlpha=!sel||q.b.n===sel||q.b.k&&q.b.k.includes(sel)?1:.28;
+    g.fillStyle=hot===q.b||q.b.n===sel?ink:mut;const t=nm.find(s=>g.measureText(s).width<=q.w);if(t)g.fillText(t,q.x,q.y-7);
+    for(let j=0;j<q.cols*q.N&&q.i+j<q.b.s.length;j++){if(q.b.k)g.globalAlpha=!sel||q.b.k[q.i+j]===sel?1:.28;g.fillStyle=col[q.b.s[q.i+j]];g.fillRect(q.x+Math.floor(j/q.N)*C,q.y+j%q.N*C,C-gap,C-gap)}}}
+const at=e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;for(const q of L){const c=Math.floor((x-q.x)/C),w=Math.floor((y-q.y)/C),j=q.i+c*q.N+w;if(c>=0&&c<q.cols&&w>=0&&w<q.N&&j<q.b.s.length)return[q.b,j]}};
+function read(p){const n=p?own(...p):sel,g=n&&G.find(x=>x.group_name===n);
+  if(!g){$("read").innerHTML=`<span><b class="n">${nf(O.total_active)}</b> torrents, one square each</span><span class="hs">Hover to inspect, click to select</span>`;return}
+  const sum=`${tb(g.total_bytes)}, ${Math.floor(pc(g.healthy_bytes+g.fragile_bytes,g.total_bytes))}% with a full copy`;
+  $("read").innerHTML=`<b>${esc(n)}</b>`+(p?`<span>${NAME[p[0].s[p[1]]]}</span><span class="n hs">Collection: ${sum}</span>`:`<span class="n">${sum}</span><button data-go class="hs">See its torrents</button><button data-x>Clear</button>`)}
+cv.onpointermove=e=>{if(e.pointerType==="touch")return;const p=at(e),was=hot;hot=p?p[0]:null;if(hot!==was)drawMap();read(p)};
+cv.onpointerleave=()=>{if(hot){hot=null;drawMap()}if(O)read()};
+cv.onclick=e=>{const p=at(e);pick(p?own(...p):"")};
+$("read").onclick=e=>{if(e.target.dataset.x!=null)pick("");else if(e.target.dataset.go!=null)$("torrents").scrollIntoView()};
+// One selected collection, shared by the map, the table and the torrent list.
+function pick(n){sel=n===sel?"":n;hot=null;drawMap();read();drawGroups();again();if(sel)openRow()}
+
+function drawGroups(){const g=[...G].sort((a,b)=>b.live_zero_bytes-a.live_zero_bytes||b.total_bytes-a.total_bytes),mx=Math.max(1,...g.map(x=>x.total_bytes)),had=document.activeElement&&document.activeElement.dataset.g;
+  $("gt").innerHTML=`<tr><th>Collection</th><th style="width:36%">Size and availability</th><th class="r hs">Size</th><th class="r">No full copy</th><th class="r md">Found there</th><th class="r hs">Torrents</th></tr>`+g.map(x=>{const on=x.group_name===sel,v=x.dead_seen_pct||0,z=x.live_zero_bytes;
+    return`<tr${on?' class="on"':""}><td><button data-g="${esc(x.group_name)}" aria-expanded="${on}"><span class="tw">${on?"–":"+"}</span>${esc(x.group_name)}</button></td><td><div class="s" style="width:${Math.max(.6,100*x.total_bytes/mx)}%">${[["--s4",x.healthy_bytes],["--s3",x.fragile_bytes],["--s0",z]].map(y=>y[1]?`<i${y[0]==="--s0"?' class="gap"':""} style="flex:${y[1]};background:var(${y[0]})"></i>`:"").join("")}</div></td><td class="r n hs mut">${tb(x.total_bytes)}</td><td class="r n${z?"":" mut"}">${z?tb(z):"none"}</td><td class="r n md mut">${!z?"":x.dead_measured>=Math.min(10,x.live_zero)?(v>0?least(v):"nothing yet"):"too few scans"}</td><td class="r n hs mut">${nf(x.count)}</td></tr>`+(on?rows(x):"")}).join("");
+  $("lg").innerHTML=`${sq("--s4")}&nbsp; 3+ copies &emsp;${sq("--s3")}&nbsp; 1–2 &emsp;${sq("--s0")}&nbsp; none`;
+  if(had)[...$("gt").querySelectorAll("[data-g]")].find(b=>b.dataset.g===had)?.focus({preventScroll:true})}
+function rows(x){const cs=innerWidth<=760?3:innerWidth<=1000?5:6,k=kids[pub+x.group_name],msg=t=>`<tr class="sub"><td colspan="${cs}" class="mut">${t}</td></tr>`;
+  if(!k)return msg("Loading…");if(k==="err")return msg("Torrent lists are unavailable right now.");
+  return k.map(r=>`<tr class="sub"><td class="nm" title="${esc(r.display_name)}">${esc(mid(r.display_name))}</td><td>${st(r)[1]}</td><td class="r n hs">${tb(r.data_size)}</td><td class="r n">${r.live_seeders??"–"} seeder${r.live_seeders==1?"":"s"}</td><td class="md"></td><td class="hs"></td></tr>`).join("")+`<tr class="sub"><td colspan="${cs}"><button data-all>${x.count>k.length?`See all ${nf(x.count)} torrents`:"See details"}</button></td></tr>`}
+async function openRow(){const n=sel,key=pub+n;try{const d=await api("torrents?"+new URLSearchParams({group:n,limit:10,...(pub?{exclude_embargo:1}:{})}));kids[key]=d.items.slice(0,6)}catch(e){kids[key]="err"}if(sel===n)drawGroups()}
+$("gt").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.all!=null)$("torrents").scrollIntoView();else pick(b.dataset.g)};
+
 function line(el,P,S,h,label){
-  if(!P.length){el.innerHTML='<p class="err">No history yet.</p>';return}
-  const W=Math.max(300,el.clientWidth),L=38,E=W<500?92:118,T=8,B=24,a=P[0].t,end=P.at(-1).t,sp=Math.max(1,end-a),mx=S.length>1?100:Math.min(100,Math.max(4,Math.ceil(Math.max(...P.map(S[0][1]))*1.4/4)*4)),x=t=>L+(t-a)/sp*(W-L-E),y=v=>T+(mx-v)*(h-T-B)/mx,l=P.at(-1),long=sp>2*864e5;
-  const n=Math.max(2,Math.floor((W-L-E)/90)),ds=long?(()=>{const d=[];for(let t=Math.ceil(a/864e5)*864e5;t<=end;t+=864e5)d.push(t);const k=Math.ceil(d.length/n);return d.filter((_,i)=>i%k==0)})():Array.from({length:n},(_,i)=>a+i/(n-1)*sp);
+  if(!P.length){el.innerHTML='<p>No history yet.</p>';return}
+  const W=Math.max(280,el.clientWidth),A=40,E=108,T=10,B=26,a=P[0].t,end=P.at(-1).t,sp=Math.max(1,end-a),mx=S.length>1?100:Math.min(100,Math.max(4,Math.ceil(Math.max(...P.map(S[0][1]))*1.4/4)*4)),x=t=>A+(t-a)/sp*(W-A-E),y=v=>T+(mx-v)*(h-T-B)/mx,l=P.at(-1),long=sp>2*864e5;
+  const n=Math.max(2,Math.floor((W-A-E)/84)),ds=long?(()=>{const d=[];for(let t=Math.ceil(a/864e5)*864e5;t<=end;t+=864e5)d.push(t);const k=Math.ceil(d.length/n);return d.filter((_,i)=>i%k==0)})():Array.from({length:n},(_,i)=>a+i/(n-1)*sp);
   const fd=t=>long?new Date(t).toLocaleDateString("en",{day:"numeric",month:"short",timeZone:"UTC"}):new Date(t).toISOString().slice(11,16);
-  el.innerHTML=`<svg viewBox="0 0 ${W} ${h}" role="img" aria-label="${label}">`+[0,.25,.5,.75,1].map(f=>`<line x1="${L}" x2="${W-E}" y1="${y(f*mx)}" y2="${y(f*mx)}" stroke="var(--line)"/><text x="${L-8}" y="${y(f*mx)+4}" text-anchor="end">${f*mx}%</text>`).join("")+S.map(q=>`<path d="M${P.map(p=>x(p.t).toFixed(1)+" "+y(q[1](p)).toFixed(1)).join("L")}" stroke="${q[2]}" stroke-width="2" stroke-linejoin="round" fill="none"/><circle cx="${x(l.t)}" cy="${y(q[1](l))}" r="4" fill="${q[2]}"/><text x="${x(l.t)+12}" y="${y(q[1](l))-1}" style="fill:var(--text);font-size:15px;font-weight:600">${S.length>1?Math.floor(q[1](l)):q[1](l).toFixed(1)}%</text><text x="${x(l.t)+12}" y="${y(q[1](l))+13}">${q[0]}</text>`).join("")+ds.map(t=>`<text x="${x(t)}" y="${h-5}" text-anchor="middle">${fd(t)}</text>`).join("")+`<line class="xh" y1="${T}" y2="${h-B}" stroke="var(--text)" style="display:none"/></svg><div class="tip"></div>`;
+  const ls=S.map(q=>({q,y:y(q[1](l))})).sort((p,q)=>p.y-q.y);ls.forEach((p,i)=>p.ly=i?Math.max(p.y,ls[i-1].ly+36):p.y);
+  el.innerHTML=`<svg width="${W}" height="${h}" role="img" aria-label="${label}">`+[0,.25,.5,.75,1].map(f=>`<line x1="${A}" x2="${W-E}" y1="${y(f*mx)}" y2="${y(f*mx)}" stroke="var(--line)"/><text x="0" y="${y(f*mx)+4}">${f*mx}%</text>`).join("")+S.map(q=>`<path d="M${P.map(p=>x(p.t).toFixed(1)+" "+y(q[1](p)).toFixed(1)).join("L")}" stroke="${q[2]}" stroke-width="1.75" stroke-linejoin="round" fill="none"/>`).join("")+ls.map(({q,y:cy,ly})=>`<circle cx="${x(l.t)}" cy="${cy}" r="3.5" fill="${q[2]}"/><text x="${W-E+12}" y="${ly+3}" class="v">${S.length>1?Math.floor(q[1](l)):q[1](l).toFixed(1)}%</text><text x="${W-E+12}" y="${ly+18}">${q[0]}</text>`).join("")+ds.map(t=>`<text x="${x(t)}" y="${h-6}" text-anchor="middle">${fd(t)}</text>`).join("")+`<line class="xh" y1="${T}" y2="${h-B}" stroke="var(--mut)" style="display:none"/></svg><div class="tip"></div>`;
   const s=el.firstChild,xh=s.querySelector(".xh"),tp=el.lastChild;
-  s.onpointermove=e=>{const r=s.getBoundingClientRect(),t=a+((e.clientX-r.left)/r.width*W-L)/(W-L-E)*sp,p=P.reduce((m,q)=>Math.abs(q.t-t)<Math.abs(m.t-t)?q:m),X=x(p.t);xh.setAttribute("x1",X);xh.setAttribute("x2",X);xh.style.display="";tp.style.display="block";tp.innerHTML=new Date(p.t).toISOString().slice(5,16).replace("T"," ")+" UTC"+S.map(q=>`<br>${q[0]} ${q[1](p).toFixed(1)}%`).join("");tp.style.left=Math.min(r.width-tp.offsetWidth,Math.max(0,X/W*r.width+12))+"px"};
+  s.onpointermove=e=>{const t=a+(e.clientX-s.getBoundingClientRect().left-A)/(W-A-E)*sp,p=P.reduce((m,q)=>Math.abs(q.t-t)<Math.abs(m.t-t)?q:m),X=x(p.t);xh.setAttribute("x1",X);xh.setAttribute("x2",X);xh.style.display=tp.style.display="block";tp.textContent=new Date(p.t).toISOString().slice(5,16).replace("T"," ")+" UTC · "+S.map(q=>`${q[0]} ${q[1](p).toFixed(1)}%`).join(" · ");tp.style.left=Math.max(0,Math.min(W-tp.offsetWidth,X+10))+"px"};
   s.onpointerleave=()=>{xh.style.display=tp.style.display="none"}}
-function drawHistory(){const end=H.length?H.at(-1).t:0;line($("c1"),hrs?H.filter(p=>p.t>=end-hrs*36e5):H,[["Any full copy",p=>p.v[0]+p.v[1],"var(--text)"],["3+ full copies",p=>p.v[0],"var(--c3)"]],230,"Share of data with any full copy, and with 3 or more, over time")}
+function drawHistory(){const end=H.length?H.at(-1).t:0;line($("c1"),hrs?H.filter(p=>p.t>=end-hrs*36e5):H,[["Any full copy",p=>p.v[0]+p.v[1],"var(--ink)"],["3+ full copies",p=>p.v[0],"var(--s3)"]],290,"Share of data with any full copy, and with 3 or more, over time")}
+
 async function loadMain(){const q=pub?"?exclude_embargo=1":"",was=pub;
   try{const [o,g,h]=await Promise.all([api("overview"+q),api("groups"+q),api("history?range=all"+(pub?"&exclude_embargo=1":""))]);if(was!==pub)return;
     O=o;G=g.groups;SW=(h.sweeps||[]).filter(x=>x.seen_pct!=null);
     const pt=(t,d)=>{const a=[d.healthy_bytes,d.fragile_bytes,d.dead_bytes].map(v=>v||0),s=a[0]+a[1]+a[2];return s?{t,v:a.map(v=>100*v/s)}:null};
     const sn=(h.snapshots_15m||[]).map(d=>pt(Date.parse(d.ts),d)).filter(Boolean),f=sn.length?new Date(sn[0].t).toISOString().slice(0,10):"9";
     H=(h.daily||[]).filter(d=>d.day<f).map(d=>pt(Date.parse(d.day+"T00:00:00Z"),d)).filter(Boolean).concat(sn);
-    failed=false;drawTop();drawGroups();drawHistory()}
+    if(sel&&!G.some(g=>g.group_name===sel)){sel="";again()}
+    failed=false;drawAll()}
   catch(e){console.error(e);if(was!==pub)return;failed=true;if(!O)$("hl").textContent="Data is unavailable right now"}
   status()}
+function drawAll(){document.querySelector("main").classList.remove("wait");drawTop();drawMap();if(!hot)read();drawGroups();drawHistory();drawSweeps()}
 const isScanned=r=>r.peers_sampled>0&&r.pieces_ge1_pct!=null&&r.micro_checked_at>=((O&&O.scan&&O.scan.valid_from)||"2026-12-23T19:26");
-const st=r=>!r.live_scraped_at?["--dim","Not checked yet"]:r.live_seeders>=3?["--c3","3+ full copies"]:r.live_seeders>0?["--c1","1–2 full copies"]:!isScanned(r)?["--dim","No full copy, not scanned"]:r.pieces_ge1_pct>0?["--cp",r.pieces_ge1_pct>=100?"All pieces seen":`At least ${r.pieces_ge1_pct}%`]:["--c0","Nothing seen"];
+const st=r=>!r.live_scraped_at?["--s0","Not checked yet"]:r.live_seeders>=3?["--s4","3+ full copies"]:r.live_seeders>0?["--s3","1–2 full copies"]:!isScanned(r)?["--s0","No full copy, not scanned"]:r.pieces_ge1_pct>0?["--s2",r.pieces_ge1_pct>=100?"All pieces seen":`Pieces seen: ${least(r.pieces_ge1_pct)}`]:["--s0","No full copy, nothing seen"];
 async function loadTorrents(){
-  if(ab)ab.abort();const me=ab=new AbortController();$("chip").hidden=!group;$("chip").textContent=group+" ×";
-  const qs=new URLSearchParams({q:$("q").value.trim(),group,filter:$("flt").value,sort:$("srt").value,page,limit:25});if(pub)qs.set("exclude_embargo","1");
-  let d;try{d=await api("torrents?"+qs,{signal:me.signal})}catch(e){if(e.name==="AbortError")return;$("tt").innerHTML='<tr><td class="err">Search is unavailable right now.</td></tr>';$("pi").textContent="";$("pv").disabled=$("nx").disabled=true;return}
+  if(ab)ab.abort();const me=ab=new AbortController();$("tn").textContent=sel?"Torrents in "+sel:"Torrents";$("cl").hidden=!sel;
+  const qs=new URLSearchParams({q:$("q").value.trim(),group:sel,filter:$("flt").value,sort:$("srt").value,page,limit:25});if(pub)qs.set("exclude_embargo","1");
+  let d;try{d=await api("torrents?"+qs,{signal:me.signal})}catch(e){if(e.name==="AbortError")return;$("tt").innerHTML='<tr><td class="mut">Search is unavailable right now.</td></tr>';$("pi").textContent="";$("pv").disabled=$("nx").disabled=true;return}
   if(me!==ab)return;
-  $("tt").innerHTML=d.items.length?`<tr><th>Torrent</th><th class="r hs">Size</th><th>Status</th><th class="r">Seeders</th><th class="r hs">Full copy seen</th><th class="r hs">Scanned</th></tr>`+d.items.map(r=>{const x=st(r),ok=isScanned(r),files=ok&&r.num_files>1&&r.books_ge1!=null&&!r.live_seeders?`${nf(r.books_ge1)} of ${nf(r.num_files)} files seen`:"";return`<tr><td><div class="nm" title="${esc(r.display_name)}">${esc(mid(r.display_name))}</div><small>${esc(r.group_name)}${r.embargo?" · embargoed":""} · <button class="hash" data-h="${esc(r.btih)}" title="Copy infohash">${esc(r.btih).slice(0,8)}</button></small></td><td class="r num hs">${tb(r.data_size)}</td><td><i class="sw" style="background:var(${x[0]})"></i>${x[1]}${files?`<small>${files}</small>`:""}</td><td class="r num">${r.live_seeders??"–"}<small>${nf(r.live_leechers)} waiting</small></td><td class="r num hs">${r.last_seen_complete_at?rel(r.last_seen_complete_at):"never"}</td><td class="r num hs">${ok?`${r.peers_sampled} ${r.peers_sampled==1?"person":"people"}<small>${rel(r.micro_checked_at)}</small>`:"–"}</td></tr>`}).join(""):'<tr><td class="err">No torrents match.</td></tr>';
+  $("tt").innerHTML=d.items.length?`<tr><th>Torrent</th><th class="r hs">Size</th><th>Availability</th><th class="r">Seeders</th><th class="r hs">Full copy seen</th><th class="r hs">Scanned</th></tr>`+d.items.map(r=>{const x=st(r),ok=isScanned(r),files=ok&&r.num_files>1&&r.books_ge1!=null&&!r.live_seeders?`${nf(r.books_ge1)} of ${nf(r.num_files)} files seen`:"";return`<tr><td><div class="nm" title="${esc(r.display_name)}">${esc(mid(r.display_name))}</div><small>${esc(r.group_name)}${r.embargo?" · embargoed":""} · <button class="hash" data-h="${esc(r.btih)}" title="Copy infohash">${esc(r.btih).slice(0,8)}</button></small></td><td class="r n hs">${tb(r.data_size)}</td><td><div class="st">${sq(x[0])}<span>${x[1]}${files?`<small>${files}</small>`:""}</span></div></td><td class="r n">${r.live_seeders??"–"}<small>${nf(r.live_leechers)} waiting</small></td><td class="r n hs mut">${r.last_seen_complete_at?rel(r.last_seen_complete_at):"never"}</td><td class="r n hs mut">${ok?`${r.peers_sampled} ${r.peers_sampled==1?"person":"people"}<small>${rel(r.micro_checked_at)}</small>`:"–"}</td></tr>`}).join(""):'<tr><td class="mut">No torrents match.</td></tr>';
   const lim=d.limit||25,n=Math.max(1,Math.ceil(d.total/lim));$("pi").textContent=`Page ${page} of ${nf(n)} · ${nf(d.total)} torrents`;$("pv").disabled=page<=1;$("nx").disabled=page>=n;status()}
 const again=()=>{page=1;loadTorrents()};
-$("emb").onchange=e=>{pub=e.target.checked;loadMain();again()};
-$("more").onclick=()=>{all=!all;drawGroups()};
+$("emb").onchange=e=>{pub=e.target.checked;loadMain();again();if(sel)openRow()};
 $("rng").onclick=e=>{if(e.target.dataset.h==null)return;hrs=+e.target.dataset.h;for(const b of $("rng").children)b.setAttribute("aria-pressed",b==e.target);drawHistory()};
-$("gt").onclick=e=>{const g=e.target.dataset.g;if(g){group=g;again();$("torrents").scrollIntoView({behavior:"smooth"})}};
-$("chip").onclick=()=>{group="";again()};
+$("cl").onclick=()=>pick("");
 let tm;$("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(again,450)};$("flt").onchange=$("srt").onchange=again;
 $("pv").onclick=()=>{page--;loadTorrents()};$("nx").onclick=()=>{page++;loadTorrents()};
 $("tt").onclick=async e=>{const b=e.target,h=b.dataset.h;if(!h)return;try{await navigator.clipboard.writeText(h);b.textContent="Copied"}catch{b.textContent=h}setTimeout(()=>b.textContent=h.slice(0,8),1500)};
-const lab=()=>$("th").textContent=R.dataset.theme==="light"?"Dark":"Light";lab();$("th").onclick=()=>{R.dataset.theme=R.dataset.theme==="light"?"dark":"light";try{localStorage.setItem("aa-theme",R.dataset.theme)}catch{}lab()};
-let rz;onresize=()=>{clearTimeout(rz);rz=setTimeout(()=>{if(O){drawHistory();drawSweeps()}},150)};
+const lab=()=>$("th").textContent=R.dataset.theme==="light"?"Dark":"Light";lab();$("th").onclick=()=>{R.dataset.theme=R.dataset.theme==="light"?"dark":"light";try{localStorage.setItem("aa-theme",R.dataset.theme)}catch{}lab();drawMap()};
+let rz,ww=innerWidth;onresize=()=>{if(innerWidth===ww)return;ww=innerWidth;clearTimeout(rz);rz=setTimeout(()=>{if(O){drawMap();drawGroups();drawHistory();drawSweeps()}},120)};
+document.fonts.ready.then(()=>{if(O)drawMap()});
 $("emb").checked=false;loadMain();loadTorrents();setInterval(()=>{if(!document.hidden)loadMain()},12e4);
 </script>
 </body>
