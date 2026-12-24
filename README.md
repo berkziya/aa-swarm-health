@@ -67,7 +67,7 @@ pnpm run deploy
 `main` is what runs on [aa.berk.tr](https://aa.berk.tr).
 
 - **Server and scanner:** `deploy/update.sh` runs on a timer, pulls `main`, restarts only what changed, and goes back to the previous commit if the new one fails.
-- **Page and edge Worker:** Cloudflare Workers Builds, with root directory `edge` and deploy command `pnpm run deploy`.
+- **Page and edge Worker:** GitHub Actions publishes them to Cloudflare (`.github/workflows/publish.yml`, needs a `CLOUDFLARE_API_TOKEN` secret).
 
 Settings and secrets stay on the machine, in `systemd` units and `.ingest_token`.
 
