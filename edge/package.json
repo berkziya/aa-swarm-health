@@ -4,14 +4,12 @@
   "description": "Optional Cloudflare layer: static page and an outage copy of the data",
   "private": true,
   "license": "MIT",
+  "packageManager": "pnpm@12.30.1",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": ["esbuild", "workerd"]
   }
 }

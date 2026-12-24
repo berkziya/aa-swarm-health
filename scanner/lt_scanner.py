@@ -10,6 +10,7 @@ Read-only libtorrent micro-health observer.
 """
 
 import hashlib
+import importlib.util
 import json
 import os
 import random
@@ -30,12 +31,15 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 WORKER_URL = os.environ.get("WORKER_URL", "http://127.0.0.1:8080").rstrip("/")
 BASE_DIR = Path(__file__).resolve().parent
 TOKEN_PATH = Path(os.environ.get("AA_TOKEN_PATH") or BASE_DIR.parent / ".ingest_token")
-META_CACHE_DB = BASE_DIR / "metadata_cache.db"
-LOCAL_CATALOG_DB = BASE_DIR / "torrents.db"
+DATA_DIR = Path(os.environ.get("AA_DATA_DIR") or BASE_DIR)  # Databases, descriptions and DHT state
+META_CACHE_DB = DATA_DIR / "metadata_cache.db"
+LOCAL_CATALOG_DB = DATA_DIR / "torrents.db"
 # Torrent descriptions (file list and checksums), fetched once per torrent and never passed on
-INFO_DIR = Path(os.environ.get("AA_INFO_DIR") or BASE_DIR / "descriptions")
+INFO_DIR = Path(os.environ.get("AA_INFO_DIR") or DATA_DIR / "descriptions")
 DUMMY_SAVE_DIR = Path("/tmp/aa-lt-null")
-DHT_STATE_FILE = BASE_DIR / ".dht_state"
+DHT_STATE_FILE = DATA_DIR / ".dht_state"
+# Optional local Python file with on_results(items), called with each batch after it is saved
+PLUGIN_PATH = os.environ.get("AA_PLUGIN", "")
 
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "51415"))
 CONCURRENT_TORRENTS = int(os.environ.get("CONCURRENT_TORRENTS", "16"))
@@ -523,8 +527,16 @@ def finalize_scan(scan: ActiveScan) -> Dict[str, Any]:
             books_ge3 = n_books if (scan.best_ge3_pct == 100) else 0
             books_broken = 0
 
+    copies = None
+    if scan.best_counts and scan.best_peers > 0:
+        copies = [0, 0, 0, 0]
+        for c in scan.best_counts:
+            copies[max(0, min(c, 3))] += 1
+
     dht_peers = max(scan.best_dht_peers, len(scan.seen_peer_ips))
     return {
+        "copies": copies,  # Pieces with 0, 1, 2 and 3+ copies seen
+        "scanned_ms": int(time.time() * 1000),
         "btih": scan.btih,
         "tier": scan.tier,
         "utp": scan.utp_peers,
@@ -621,10 +633,29 @@ def fetch_priority_queue(token: str) -> List[Tuple[str, str]]:
     return queue
 
 
+# Used in logs and by the plugin, not sent to the server
+LOCAL_FIELDS = ("tier", "utp", "enc", "fetched", "bots", "suspects", "copies", "scanned_ms")
+_plugin: Any = None
+
+
+def load_plugin() -> None:
+    global _plugin
+    if not PLUGIN_PATH:
+        return
+    try:
+        spec = importlib.util.spec_from_file_location("aa_plugin", PLUGIN_PATH)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.on_results  # Fail here rather than on the first batch
+        _plugin = mod
+    except Exception as exc:
+        print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Plugin not loaded: {exc}", flush=True)
+
+
 def push_batch(token: str, batch: List[Dict[str, Any]], dht_nodes: int) -> None:
     if not batch:
         return
-    payload_items = [{k: v for k, v in x.items() if k not in ("tier", "utp", "enc", "fetched", "bots", "suspects")} for x in batch]
+    payload_items = [{k: v for k, v in x.items() if k not in LOCAL_FIELDS} for x in batch]
     req = urllib.request.Request(
         f"{WORKER_URL}/api/ingest-dht",
         data=json.dumps({"items": payload_items}).encode("utf-8"),
@@ -654,6 +685,11 @@ def push_batch(token: str, batch: List[Dict[str, Any]], dht_nodes: int) -> None:
             f"dht_p={tot_dht}, mapped={mapped}, fetched={sum(x.get('fetched') or 0 for x in batch)}, bots={bots}, only_bots={only_bots}, dht_nodes={dht_nodes})",
             flush=True,
         )
+    if _plugin:
+        try:
+            _plugin.on_results(batch)
+        except Exception as exc:
+            print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Plugin error: {exc}", flush=True)
 
 
 def start_scan(ses: lt.session, fetch_ses: lt.session, btih: str, tier: str) -> ActiveScan:
@@ -711,6 +747,7 @@ def pump_dht_replies(ses: lt.session, active: Dict[str, ActiveScan]) -> None:
 
 def main():
     init_meta_cache()
+    load_plugin()
     token = os.environ.get("INGEST_TOKEN", "").strip() or (
         TOKEN_PATH.read_text(encoding="utf-8").strip() if TOKEN_PATH.exists() else ""
     )

@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Live settings for aa.berk.tr. For your own copy, change the name, route and KV id.
+  "name": "aa-torrent-health",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "assets": { "directory": "../public", "binding": "ASSETS" },
+  "workers_dev": false,
+  // Page and /fallback/* go to this Worker. A separate route for aa.berk.tr/api* with no Worker
+  // sends API calls straight to the server.
+  "routes": [{ "pattern": "aa.berk.tr/*", "zone_name": "berk.tr" }],
+  "kv_namespaces": [{ "binding": "SNAPSHOTS", "id": "69ca2ab905d94121869bb5659824302b" }]
+}

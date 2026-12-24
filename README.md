@@ -47,18 +47,29 @@ python3 scanner/lt_scanner.py
 | `AA_LISTEN_HOST`, `AA_LISTEN_PORT` | `127.0.0.1`, `8080` | Put a reverse proxy or tunnel in front |
 | `AA_CANONICAL_HOST` | `localhost` | Public host name |
 | `AA_DB_PATH`, `AA_TOKEN_PATH` | `server/health.db`, `.ingest_token` | |
-| `AA_INFO_DIR` | `scanner/descriptions` | Saved torrent descriptions, so each is fetched from peers once (about 750 KB per torrent) |
+| `AA_DATA_DIR` | `scanner/` | Where the scanner keeps its databases and descriptions |
+| `AA_INFO_DIR` | `descriptions/` in the data folder | Saved torrent descriptions, so each is fetched from peers once (about 750 KB per torrent) |
 | `AA_SCANS_VALID_FROM` | | Ignore scans before this UTC time |
+| `AA_PLUGIN` | | Local Python file with `on_results(items)`, called with each batch of scans |
 | `AA_SNAPSHOT_URL` | | `https://<host>/fallback/snapshot`, if you use `edge/` |
 
 ### Optional edge layer
 
 ```bash
-cd edge && pnpm install && cp wrangler.example.jsonc wrangler.jsonc
-pnpm exec wrangler kv namespace create SNAPSHOTS    # paste the id into wrangler.jsonc
+cd edge && pnpm install
+pnpm exec wrangler kv namespace create SNAPSHOTS    # put the id, your name and route in wrangler.jsonc
 pnpm exec wrangler secret put INGEST_TOKEN < ../.ingest_token
 pnpm run deploy
 ```
+
+## Deployment
+
+`main` is what runs on [aa.berk.tr](https://aa.berk.tr).
+
+- **Server and scanner:** `deploy/update.sh` runs on a timer, pulls `main`, restarts only what changed, and goes back to the previous commit if the new one fails.
+- **Page and edge Worker:** Cloudflare Workers Builds, with root directory `edge` and deploy command `pnpm run deploy`.
+
+Settings and secrets stay on the machine, in `systemd` units and `.ingest_token`.
 
 ## API
 

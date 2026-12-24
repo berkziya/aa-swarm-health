@@ -1,0 +1,8 @@
+[Unit]
+Description=Update the swarm health checkout from main
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=YOUR_LINUX_USER
+ExecStart=/home/YOUR_LINUX_USER/aa-swarm-health/deploy/update.sh

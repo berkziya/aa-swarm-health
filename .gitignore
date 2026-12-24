@@ -1,7 +1,6 @@
 # Secrets & local Cloudflare config
 .ingest_token
 .dev.vars
-wrangler.jsonc
 wrangler.toml
 
 # Local databases, dumps, and catalog data (never commit torrent catalogs or backups)
