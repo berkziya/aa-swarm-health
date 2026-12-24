@@ -60,6 +60,9 @@ TIER_BUDGETS = {
 }
 MIN_DWELL_EARLY_EXIT = 6.0
 INFO_DELAY_SEC = 12.0
+DHT_HEALTHY_NODES = 200  # Only a DHT that has been this big can count as lost
+DHT_LOST_SHARE = 0.2
+DHT_LOST_SEC = 30.0
 # Claims to hold 100% of every torrent it is asked about; not counted and then blocked
 FAKE_SEED_CLIENTS = ("Transmission 2.2.1",)
 
@@ -251,6 +254,24 @@ def create_session(fetch: bool = False) -> lt.session:
         except Exception:
             pass
     return ses
+
+
+class DhtWatch:
+    """Spots a DHT that collapsed mid-run (e.g. after the host's network restarts). libtorrent doesn't
+    recover from that by itself, and scans then reach almost nobody."""
+
+    def __init__(self) -> None:
+        self.peak = 0
+        self.low_since: Optional[float] = None
+
+    def lost(self, nodes: int, now: float) -> bool:
+        self.peak = max(self.peak, nodes)
+        if self.peak < DHT_HEALTHY_NODES or nodes >= self.peak * DHT_LOST_SHARE:
+            self.low_since = None
+            return False
+        if self.low_since is None:
+            self.low_since = now
+        return now - self.low_since >= DHT_LOST_SEC
 
 
 def save_dht_state(ses: lt.session) -> None:
@@ -711,6 +732,7 @@ def main():
         time.sleep(1)
 
     last_state_save = time.monotonic()
+    watch = DhtWatch()
     while running:
         try:
             queue = fetch_priority_queue(token)
@@ -761,6 +783,9 @@ def main():
                     time.sleep(0.25)
                     continue
                 last_sample = now
+                if watch.lost(ses.status().dht_nodes, now):
+                    # Unsent readings are dropped, and the shrunken DHT state isn't saved
+                    raise SystemExit("DHT lost, exiting so the service manager starts a fresh scanner")
                 done_keys: List[str] = []
                 for btih, scan in active.items():
                     list_p, conn_p = sample_active((ses, fetch_ses), scan)
